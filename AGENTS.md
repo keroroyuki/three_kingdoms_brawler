@@ -15,6 +15,9 @@ v1 只开放蜀国四将（刘备 / 关羽 / 张飞 / 赵云），10 层通关�
 - **禁止使用 ES module**（`import` / `export`）：`file://` 下会因 CORS 直接失败。
 - 一切资源程序化生成：角色与场景用 Canvas 2D 矢量绘制，音效用 WebAudio 实时合成。
 - 验证方式：用 `_test/pw.js`（playwright-core 路径解析器）打开页面，断言 `window.__lastErr` 为空，并截图检查视觉。
+- 改完必跑 `node _test/smoke.js`，要求 47/0 才算通过。
+- 要发给别人时：`node _test/pack.js` → `dist/赛博三国肉鸽 vN.zip`。只收 `index.html` + `css/` + `js/`，
+  另写一份 `玩前必读.txt`（UTF-8 带 BOM，否则记事本乱码）。
 
 ## 2. 分支与状态
 
@@ -54,7 +57,7 @@ js/render/neon.js       辉光绘制原语（glowStroke / glowRect / glowCircle�
 js/render/sprites.js    玩家 / 敌人 / 首领 / 掉落物全程序化绘制
 js/render/fx.js         粒子、伤害数字、冲击波、屏幕震动、命中停顿
 js/render/background.js 每层预渲染背景 + 动态雨幕 / 扫描光
-js/render/hud.js        【待写】HUD、小地图、纪念品墙、首领血条、拾取 toast
+js/render/hud.js        HUD、小地图、纪念品墙、首领血条、拾取 toast
 js/entities/bullet.js   子弹（玩家 / 敌人共用，含弹道类型）
 js/entities/player.js   平台物理（土狼时间 / 跳跃缓冲 / 单向平台）、冲刺、四将主动技
 js/entities/enemy.js    10 种 AI + 燃烧 / 减速 / 分裂状态
@@ -62,27 +65,28 @@ js/entities/boss.js     延时动作队列写连招，三阶段，5 套招式表
 js/game/stats.js        属性汇总：加算 / 乘算 / 标记三通道
 js/game/room.js         6 套平台模板、碰撞、子弹判定、掉落、宝箱/商店/传送门交互
 js/game/map.js          5×3 网格随机游走，BFS 取最远点做首领房
-js/game/run.js          【待写】单局状态、房间切换、层推进、祝福三选一、结算、元进度存档
-js/ui/screens.js        【待写】标题 / 选将 / 帮助 / 暂停 / 祝福 / 死亡 / 通关 状态机
-js/main.js              【待写】主循环、状态分派、缩放适配
-_test/pw.js             playwright-core 路径解析器；本机位于
-                        `AppData/Roaming/npm/node_modules/openclaw/node_modules/playwright-core`
+js/game/run.js          单局状态、房间切换、层推进、祝福三选一、结算、元进度存档
+js/ui/screens.js        标题 / 选将 / 帮助 / 暂停 / 祝福 / 死亡 / 通关 状态机
+js/main.js              主循环、状态分派、缩放适配
+_test/pw.js             playwright-core 路径解析器（多路径探测 + 运行时扫描）
+_test/smoke.js          端到端冒烟测试，47 条断言，覆盖全流程
+_test/probe.js          HUD 局部 3x 放大探针，定位“看着糊”的视觉问题
+_test/pack.js           打发布包 → dist/赛博三国肉鸽 vN.zip（自带 zip 写入器，中文件名置 UTF-8 标志）
+_test/verify-pack.js    发布包验收：node _test/verify-pack.js <解压目录>，抓“打包漏文件”
 ```
 
 ## 5. 当前进度
 
-已实现 **5,805 行 / 21 个文件**，但**游戏暂时跑不起来**：`index.html` 已引用 4 个尚未创建的文件。
+**可玩，全流程通。** 23 个 JS 文件 7,330 行，零依赖零构建。
 
-**已完成（核心 / 数据 / 表现 / 玩法四层）**：见上表除标注【待写】以外的全部文件。
+已验收状态：`_test/smoke.js` **47 通过 / 0 失败**，60 fps，`window.__lastErr` 为空。
+覆盖 标题 → 选将 → 操作 → 战斗 → 清房 → 换房 → 层推进 → 祝福 → 首领 → 通关 → 重开 → 死亡 → 回标题。
 
-**剩余 4 个装配文件**（属"接线"，把已写好的系统串成可玩流程，预计 1,200–1,500 行）：
+发布包：`node _test/pack.js` 产出 `dist/赛博三国肉鸽 vN.zip`（约 81 KB），
+再 `node _test/verify-pack.js <解压目录>` 验收，**18 通过 / 0 失败**。
 
-1. `js/render/hud.js` — 生命 / 护盾条、技能冷却环、纪念品图标墙、小地图、首领三段血条、拾取 toast
-2. `js/game/run.js` — 单局状态、房间切换（含进门冷却与方向修正）、层推进、祝福三选一、死亡 / 通关结算、`localStorage` 元进度
-3. `js/ui/screens.js` — 标题 / 选将 / 帮助 / 暂停 / 祝福 / 死亡 / 通关 状态机
-4. `js/main.js` — 主循环（固定步长）、状态分派、窗口缩放与鼠标坐标校准
-
-四个文件写完后才能做全流程验收。
+**下一步可选方向**（尚未排期）：魏 / 吴阵营、武器进化、成就系统、手柄支持、
+移动端触屏操作。改动前先看 `docs/PRD.md` 的验收标准。
 
 ## 6. 数值基准（改平衡时对照）
 
@@ -117,6 +121,11 @@ _test/pw.js             playwright-core 路径解析器；本机位于
 - **中文折行不能按字数硬切**：`substr(i, n)` 会把 `+40%` 拆成 `+4` / `0%`、把 `1.5 秒` 拆开、末行留一个孤字。正确做法是先切成 token（数字/符号/单位成簇），再按 token 装行，最后做一次"孤字回收"（末行仅 1 字时从上一行借一个 token）。
 - Shell 陷阱：`for ...; do if cmd | tail; then ...` 的退出码来自 `tail`，恒为 0，重试循环会误判成功；应先存 `$?` 再判断。
 - 清空重来时 `git clean` 会连带删掉 `.workbuddy/` 等本地配置，谨慎使用。
+- **zip 里的中文文件名必须置 UTF-8 标志位**（通用标志 bit 11），否则对方解压出来是乱码。
+  Windows 的 `Compress-Archive` 在这方面不可靠，所以 `_test/pack.js` 自己拼 zip 字节。
+- **JS 的 `<<` 是 32 位有符号运算**：`0o100644 << 16` 会溢出成负数，写 `writeUInt32LE` 直接抛
+  `ERR_OUT_OF_RANGE`。凡是要当无符号用的，加 `>>> 0`。
+- 发给非开发者的 `.txt` 要加 UTF-8 BOM（`EF BB BF`），老版本记事本才会认。
 
 ## 9. 提交与推送
 
@@ -132,3 +141,7 @@ git -c http.schannelCheckRevoke=false -c http.sslVerify=false push origin <branc
 
 - **2026-11-25** — 决策推翻 three.js 横版清关版，从 `main` 拉出 `feat/cyber-roguelike`，改为 Canvas 2D 的赛博三国肉鸽；清空旧 `js/`、`vendor/`、旧测试用例与 `docs/GAME_DESIGN.md`；完成核心 / 数据 / 表现 / 玩法四层共 21 个文件 5,805 行；产出 `docs/PRD.md`；建立本文件作为唯一项目记忆（替代 `.workbuddy/memory/`）。
 - **2026-11-25** — 补齐四个装配文件 `js/render/hud.js`、`js/game/run.js`、`js/ui/screens.js`、`js/main.js`（约 1,540 行），游戏首次可完整通关。修掉 5 处跨文件接口 bug：`room.player` 从未赋值（自爆虫/召唤读不到玩家）、`Room.prototype.spawnEnemy` 缺失（首领召唤静默失败）、首领 `charge` 在普通函数里错用 `this.id`、`onEnemyDeath`/`onBossDeath` 未累加击杀数、`Run.draw` 把 HUD 画进菜单覆盖层（拆出 `drawWorld`）。新建 `_test/smoke.js`（47 条断言，覆盖 标题→选将→战斗→层推进→祝福→首领→通关→重开→死亡 全流程）与 `_test/probe.js`（HUD 局部 3× 放大探针）；`_test/pw.js` 改为多路径探测（包已迁到 `openclaw_disabled/node_modules/`）。稳定 47/47、60 fps。
+- **2026-11-25** — 发布打包：新增 `_test/pack.js`（自写 ZIP 写入器，UTF-8 标志位 + CRC32 + deflate，
+  只收运行时文件，附 `玩前必读.txt`）与 `_test/verify-pack.js`（解压后实测，18 条断言）。
+  产物 `dist/赛博三国肉鸽 v0.1.zip`，274 KB → 81 KB，26 个条目。
+  `dist/` 与 `.trae-html-share-packages/` 均不入库。同步把 §4 的【待写】标记与 §5 过时进度清掉。
