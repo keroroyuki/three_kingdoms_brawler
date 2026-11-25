@@ -1,547 +1,609 @@
 /* ============================================================
- * 三国战纪 · 玩家角色
+ * 玩家：平台物理 + 八向瞄准射击 + 冲刺 + 角色技能
+ * 坐标 (x, y) 为脚底中心，碰撞盒以脚底向上展开。
  * ============================================================ */
-'use strict';
+(function () {
+    'use strict';
+    var G = window.G || (window.G = {});
+    var U = G.U;
 
-const MOVE_BOOST = 1.30;   // 移速手感系数
+    var GRAVITY = 2450;
+    var MAX_FALL = 1150;
+    var ACCEL_GROUND = 3200;
+    var ACCEL_AIR = 1900;
+    var FRICTION = 2800;
+    var COYOTE = 0.1;
+    var JUMP_BUFFER = 0.13;
 
-/** 五名角色的招式参数（差异化） */
-const HERO_KIT = {
-    liubei: {
-        combo: [
-            { anim: 'slash1', dur: 0.42, hitAt: 0.18, dmgMul: 1.00, reachMul: 1.00, kb: 1.5, sound: 'swing' },
-            { anim: 'slash2', dur: 0.42, hitAt: 0.16, dmgMul: 1.05, reachMul: 1.00, kb: 1.7, sound: 'swing' },
-            { anim: 'heavy', dur: 0.58, hitAt: 0.26, dmgMul: 1.70, reachMul: 1.15, kb: 3.4, kbUp: 2.2, launch: true, heavy: true, sound: 'swingHeavy' }
-        ],
-        skill: 'spin', skillName: '雌雄双股剑 · 乱舞'
-    },
-    guanyu: {
-        combo: [
-            { anim: 'slash1', dur: 0.50, hitAt: 0.22, dmgMul: 1.10, reachMul: 1.20, kb: 1.9, sound: 'swingHeavy' },
-            { anim: 'slash2', dur: 0.50, hitAt: 0.20, dmgMul: 1.15, reachMul: 1.20, kb: 2.1, sound: 'swingHeavy' },
-            { anim: 'sweep', dur: 0.66, hitAt: 0.30, dmgMul: 1.95, reachMul: 1.35, kb: 3.8, kbUp: 2.4, launch: true, heavy: true, sound: 'swingHeavy' }
-        ],
-        skill: 'sweep', skillName: '青龙偃月 · 拖刀斩'
-    },
-    zhangfei: {
-        combo: [
-            { anim: 'slash1', dur: 0.48, hitAt: 0.20, dmgMul: 1.15, reachMul: 1.22, kb: 2.0, sound: 'swingHeavy' },
-            { anim: 'slash2', dur: 0.48, hitAt: 0.18, dmgMul: 1.20, reachMul: 1.22, kb: 2.2, sound: 'swingHeavy' },
-            { anim: 'heavy', dur: 0.62, hitAt: 0.28, dmgMul: 2.00, reachMul: 1.30, kb: 4.0, kbUp: 2.5, launch: true, heavy: true, sound: 'swingHeavy' }
-        ],
-        skill: 'roar', skillName: '丈八蛇矛 · 当阳怒吼'
-    },
-    zhaoyun: {
-        combo: [
-            { anim: 'slash1', dur: 0.36, hitAt: 0.15, dmgMul: 0.95, reachMul: 1.10, kb: 1.3, sound: 'swing' },
-            { anim: 'slash2', dur: 0.36, hitAt: 0.13, dmgMul: 1.00, reachMul: 1.10, kb: 1.5, sound: 'swing' },
-            { anim: 'thrust', dur: 0.54, hitAt: 0.24, dmgMul: 1.65, reachMul: 1.25, kb: 3.2, kbUp: 2.1, launch: true, heavy: true, sound: 'swingHeavy' }
-        ],
-        skill: 'thrust', skillName: '龙胆亮银枪 · 七进七出'
-    },
-    zhugeliang: {
-        combo: [
-            { anim: 'slash1', dur: 0.40, hitAt: 0.17, dmgMul: 0.90, reachMul: 1.05, kb: 1.4, sound: 'swing' },
-            { anim: 'slash2', dur: 0.40, hitAt: 0.15, dmgMul: 0.95, reachMul: 1.05, kb: 1.6, sound: 'swing' },
-            { anim: 'heavy', dur: 0.56, hitAt: 0.25, dmgMul: 1.60, reachMul: 1.15, kb: 3.2, kbUp: 2.0, launch: true, heavy: true, sound: 'swingHeavy' }
-        ],
-        skill: 'meteor', skillName: '卧龙 · 八阵雷火'
-    }
-};
+    function Player(char, stats) {
+        this.char = char;
+        this.stats = stats;
 
-/** 跳跃 / 冲刺 / 反击 通用招式 */
-const COMMON_MOVES = {
-    // 跳斩从起跳到下落全程都可能命中地面目标：只给垂直判定 ±1.1 的话，
-    // 在跳跃顶点按攻击会因为落点高度差太大而直接空挥。
-    air: { anim: 'air', dur: 0.36, hitAt: 0.15, dmgMul: 1.10, reachMul: 1.00, kb: 1.4, sound: 'swing', yLo: -2.15, yHi: 0.95 },
-    dash: { anim: 'dashAtk', dur: 0.48, hitAt: 0.13, dmgMul: 1.50, reachMul: 1.28, kb: 3.0, heavy: true, sound: 'swingHeavy' },
-    counter: { anim: 'counter', dur: 0.40, hitAt: 0.10, dmgMul: 1.55, reachMul: 1.10, kb: 2.6, heavy: true, sound: 'swingHeavy' }
-};
+        this.w = 22;
+        this.h = 54;
 
-/* ============================================================
- * 必杀技定义
- * ========================================================== */
-const SKILL_DEFS = {
-    spin: {
-        superName: '双股剑 · 乾坤乱舞',
-        anim: 'spin',
-        dur: 1.30, invulnFrom: 0.06, invulnTo: 1.18, cost: 50,
-        move: [{ at: 0.05, vx: 1.6, dur: 0.9 }],
-        hits: [
-            { at: 0.14, dmgMul: 0.85, reachMul: 1.25, kb: 0.9, hue: '#BFE9FF' },
-            { at: 0.30, dmgMul: 0.85, reachMul: 1.25, kb: 0.9, hue: '#BFE9FF' },
-            { at: 0.46, dmgMul: 0.85, reachMul: 1.25, kb: 0.9, hue: '#BFE9FF' },
-            { at: 0.62, dmgMul: 0.85, reachMul: 1.25, kb: 0.9, hue: '#BFE9FF' },
-            { at: 0.84, dmgMul: 1.60, reachMul: 1.35, kb: 3.6, kbUp: 2.2, heavy: true, launch: true, hue: '#FFE9A8' }
-        ],
-        onEnd: (p) => {
-            p.game.fx.wave({ x: p.x, y: 0, z: p.z }, 120, '#BFE9FF', 0.4, 5);
-        }
-    },
-    sweep: {
-        superName: '青龙偃月 · 拖刀断岳',
-        anim: 'sweep',
-        dur: 1.15, invulnFrom: 0.10, invulnTo: 1.00, cost: 50,
-        move: [{ at: 0.26, vx: 5.2, dur: 0.42 }],
-        hits: [
-            { at: 0.30, dmgMul: 2.60, reachMul: 2.05, kb: 5.0, kbUp: 2.6, heavy: true, launch: true, multi: true, depthTol: 0.95, hue: '#FFD166' }
-        ],
-        onStart: (p) => { p.game.audio.play('skill'); },
-        onHit: (p) => {
-            const g = p.game;
-            g.fx.wave({ x: p.x + p.facing * 1.1, y: 0, z: p.z }, 190, '#FFD166', 0.42, 6);
-            g.fx.addFlash(0.4, '#FFE9A8'); g.fx.addShake(13);
-        }
-    },
-    thrust: {
-        superName: '龙胆 · 七进七出',
-        anim: 'thrustSpecial',
-        dur: 0.95, invulnFrom: 0.05, invulnTo: 0.80, cost: 50,
-        move: [{ at: 0.16, vx: 15.0, dur: 0.34 }],
-        hits: [
-            { at: 0.18, dmgMul: 1.05, reachMul: 1.5, kb: 0.6, multi: true, hue: '#BFE9FF', sound: 'hit' },
-            { at: 0.28, dmgMul: 1.05, reachMul: 1.5, kb: 0.6, multi: true, hue: '#BFE9FF' },
-            { at: 0.38, dmgMul: 1.05, reachMul: 1.5, kb: 0.6, multi: true, hue: '#BFE9FF' },
-            { at: 0.50, dmgMul: 1.90, reachMul: 1.7, kb: 4.2, kbUp: 2.0, heavy: true, launch: true, multi: true, hue: '#FFE9A8' }
-        ],
-        onStart: (p) => { p.game.audio.play('skill'); }
-    },
-    roar: {
-        superName: '当阳桥 · 万人敌',
-        anim: 'roar',
-        dur: 1.20, invulnFrom: 0.05, invulnTo: 1.05, cost: 50,
-        hits: [
-            { at: 0.36, radius: 3.6, radiusZ: 1.5, dmgMul: 1.85, kb: 5.2, kbUp: 2.4, heavy: true, launch: true, hue: '#FF8A3C' }
-        ],
-        onStart: (p) => { p.game.audio.play('bossRoar'); },
-        onHit: (p) => {
-            const g = p.game;
-            g.fx.wave({ x: p.x, y: 0, z: p.z }, 260, '#FF8A3C', 0.5, 8);
-            g.fx.addFlash(0.45, '#FFD166'); g.fx.addShake(16);
-        }
-    },
-    meteor: {
-        superName: '八阵图 · 天雷地火',
-        anim: 'cast',
-        dur: 1.45, invulnFrom: 0.05, invulnTo: 1.35, cost: 50,
-        hits: [],
-        onStart: (p) => {
-            p.game.audio.play('summon');
-            const g = p.game;
-            const targets = g.actors.filter(e => e.team !== p.team && !e.dead);
-            const list = targets.slice(0, 7);
-            if (!list.length) {
-                for (let i = 0; i < 5; i++) list.push({ x: p.x + p.facing * (1.6 + i * 1.5), z: U.rand(0.6, 3.0), dead: false, y: 0, team: TEAM.FOE });
-            }
-            p.meteorTargets = list;
-            list.forEach((e, i) => {
-                g.schedule(0.42 + i * 0.11, () => {
-                    if (p.dead) return;
-                    const fx = g.fx;
-                    fx.beam(e.x, e.z, '#BFE9FF', 0.4);
-                    fx.fireBurst({ x: e.x, y: 0.2, z: e.z }, 16, 1.1);
-                    g.audio.play('thunder');
-                    g.fx.addShake(5);
-                    const hit = {
-                        dmg: p.atk * 1.35, dir: U.sign(e.x - p.x) || p.facing,
-                        kb: 2.6, kbUp: 1.6, heavy: true, src: p, srcX: p.x
-                    };
-                    if (e.takeHit) e.takeHit(hit);
-                    for (const o of g.actors) {
-                        if (o === e || o.dead || o.team === p.team) continue;
-                        if (Math.abs(o.x - e.x) < 0.9 && Math.abs(o.z - e.z) < 0.7) {
-                            o.takeHit(Object.assign({}, hit, { dmg: hit.dmg * 0.45, kbUp: 0, heavy: false }));
-                        }
-                    }
-                });
-            });
-        }
-    }
-};
+        this.x = 120;
+        this.y = 470;
+        this.vx = 0;
+        this.vy = 0;
 
-class Player extends Actor {
-    constructor(game, cfg) {
-        super(game, Object.assign({ team: TEAM.HERO, z: 2.0 }, cfg));
-        this.kit = HERO_KIT[cfg.look] || HERO_KIT.liubei;
-        this.heroKey = cfg.look;
-        this.isPlayer = true;
+        this.facing = 1;
+        this.dir = 1;
+        this.onGround = false;
+        this.wasGround = false;
 
-        this.rage = 0;
-        this.maxRage = 100;
-        this.lives = 3;
-        this.score = 0;
-        this.combo = 0;
-        this.comboT = 0;
-        this.comboBest = 0;
-        this.hitsLanded = 0;
+        this.maxHp = stats.maxHp;
+        this.hp = stats.maxHp;
+        this.shield = stats.shield;
+        this.maxShield = stats.shield;
+
+        this.aimAngle = 0;
+        this.coyote = 0;
+        this.jumpBuf = 0;
+        this.jumpsLeft = 1 + (stats.doubleJump ? 1 : 0);
 
         this.dashT = 0;
+        this.dashCd = 0;
+        this.dashLeft = stats.dashCount;
         this.dashDir = 1;
-        this.airAttackUsed = false;
-        this.counterWindow = 0;
-        this.perfectGuards = 0;
-        this.respawnT = 0;
-        this.controlLock = 0;
+        this.dashTrail = [];
 
-        this.trailT = 0;
-    }
+        this.fireCd = 0;
+        this.muzzle = 0;
+        this.shotIndex = 0;
+        this.altSide = 1;
 
-    get moveSpeed() { return this.spd * MOVE_BOOST; }
-
-    /* ============================================================
-     * 输入 → 意图
-     * ========================================================== */
-    think(dt) {
-        const inp = this.game.input;
-        const g = this.game;
-
-        if (this.comboT > 0) {
-            this.comboT -= dt;
-            if (this.comboT <= 0) { this.combo = 0; }
-        }
-        if (this.counterWindow > 0) this.counterWindow -= dt;
-        if (this.controlLock > 0) { this.controlLock -= dt; return; }
-        this.trailT -= dt;
-
-        if (this.dead) {
-            this.respawnT -= dt;
-            if (this.respawnT <= 0 && this.lives > 0) this.respawn();
-            return;
-        }
-
-        if (this.state === 'skill') { this.tickSkill(dt); return; }
-
-        if (inp.buffered('skill') && this.canSkill()) {
-            inp.consume('skill');
-            this.startSkill();
-            return;
-        }
-
-        if (this.state === 'down') {
-            this.downTime += dt;
-            if (this.downTime > 0.85) { this.setState('getUp'); this.stateT = 0; }
-            return;
-        }
-        if (this.state === 'getUp') {
-            if (this.stateT > 0.44) { this.setState('idle'); this.invuln = Math.max(this.invuln, 0.35); }
-            return;
-        }
-        if (this.state === 'downA') return;
-
-        if (this.state === 'hurt') {
-            if (this.stateT >= (this.stun || 0.24)) { this.setState(this.y > 0 ? 'air' : 'idle'); }
-            return;
-        }
-        if (this.state === 'stagger') {
-            if (this.stateT >= 0.5) this.setState('idle');
-            return;
-        }
-
-        if (this.state === 'dash') {
-            this.dashT -= dt;
-            const dd = COMMON_MOVES.dash;
-            if (!this.atkHitDone && inp.consume('attack')) {
-                this.atkDef = dd; this.stateT = 0; this.atkHitDone = false;
-                this.hitList = new Set();
-                this.setState('_atk');
-                this.game.audio.play('swingHeavy');
-                return;
-            }
-            if (this.dashT <= 0) { this.setState('idle'); this.atkDef = null; }
-            return;
-        }
-
-        if (this.atkDef) {
-            const d = this.atkDef;
-            if (!this.atkHitDone && this.stateT >= d.hitAt) this.doHitCheck();
-            // 整个出招过程都接受预输入：原来的 buffered('attack') 只有 160ms，
-            // 在 hitAt 前狂按时会被输入缓冲丢掉，导致连段按键感很"吃帧"。
-            if (!this.comboQueued && this.stateT < d.dur && inp.consume('attack')) {
-                this.comboQueued = true;
-            }
-            if (this.stateT >= d.dur) {
-                this.atkDef = null;
-                if (this.comboQueued && this.comboNext) {
-                    this.comboQueued = false;
-                    this.startCombo(this.comboNext);
-                } else {
-                    this.comboQueued = false;
-                    this.comboStep = 0;
-                    this.setState(this.y > 0 ? 'air' : 'idle');
-                }
-            }
-            if (this.y <= 0 && d === COMMON_MOVES.air && this.stateT > 0.14) {
-                this.atkDef = null; this.setState('land');
-            }
-            return;
-        }
-
-        if (this.state === 'land' && this.stateT < 0.13) return;
-
-        // 完美格挡后的反击优先于持续防御：否则玩家还按着空格时，
-        // 攻击键会被下面的 guard 分支吞掉，反击窗口形同虚设。
-        if (this.counterWindow > 0 && inp.consume('attack')) {
-            this.counterWindow = 0;
-            this.atkDef = COMMON_MOVES.counter;
-            this.stateT = 0; this.atkHitDone = false; this.hitList = new Set();
-            this.setState('_atk');
-            this.game.audio.play('swingHeavy');
-            g.fx.addFlash(0.22, '#BFE9FF');
-            this.faceNearest();
-            return;
-        }
-
-        const ax = inp.axis();
-
-        if (inp.consume('jump') && this.y <= 0) {
-            this.vy = 9.4;
-            this.y = 0.01;
-            this.airAttackUsed = false;
-            this.setState('jump');
-            this.game.audio.play('jump');
-            g.fx.dust(this.foot(), 6, '#C8B79A');
-            return;
-        }
-
-        if (this.y > 0) {
-            if (inp.consume('attack') && !this.airAttackUsed) {
-                this.airAttackUsed = true;
-                this.atkDef = COMMON_MOVES.air;
-                this.stateT = 0; this.atkHitDone = false; this.hitList = new Set();
-                this.setState('_atk');
-                this.game.audio.play('swing');
-            }
-            this.vx = ax.x * this.moveSpeed * 0.92;
-            this.vz = ax.y * this.moveSpeed * 0.62;
-            return;
-        }
-
-        if (inp.consume('dash')) {
-            const dir = inp.dashDir || (ax.x !== 0 ? U.sign(ax.x) : this.facing);
-            this.dashDir = dir;
-            this.facing = dir;
-            this.dashT = 0.30;
-            this.setState('dash');
-            this.vx = dir * this.moveSpeed * 3.4;
-            this.vz = ax.y * this.moveSpeed * 0.5;
-            this.invuln = Math.max(this.invuln, 0.18);
-            this.game.audio.play('dash');
-            return;
-        }
-
-        if (inp.isDown('guard')) {
-            if (this.state !== 'guard') { this.setState('guard'); this.stateT = 0; }
-            this.vx *= 0.2; this.vz *= 0.2;
-            return;
-        }
-
-        if (inp.consume('attack')) {
-            if (this.counterWindow > 0) {
-                this.counterWindow = 0;
-                this.atkDef = COMMON_MOVES.counter;
-                this.stateT = 0; this.atkHitDone = false; this.hitList = new Set();
-                this.setState('_atk');
-                this.game.audio.play('swingHeavy');
-                g.fx.addFlash(0.22, '#BFE9FF');
-                this.faceNearest();
-                return;
-            }
-            this.startCombo('c0');
-            return;
-        }
-
-        if (ax.x !== 0 || ax.y !== 0) {
-            const sp = this.moveSpeed;
-            this.vx = ax.x * sp;
-            this.vz = ax.y * sp * 0.66;
-            if (ax.x !== 0) this.facing = U.sign(ax.x);
-            this.setState('walk');
-        } else {
-            this.setState('idle');
-        }
-    }
-
-    startCombo(step) {
-        const idx = step === 'c0' ? 0 : ({ c1: 1, c2: 2 })[step] || 0;
-        const defs = this.kit.combo;
-        const d = defs[Math.min(idx, defs.length - 1)];
-        this.atkDef = d;
-        this.comboNext = idx < defs.length - 1 ? ('c' + (idx + 1)) : null;
-        this.stateT = 0; this.atkHitDone = false;
-        this.hitList = new Set();
-        this.comboQueued = false;
-        this.setState('_atk');
-        this.comboStep = idx;
-
-        const push = idx === 0 ? 1.1 : (idx === 1 ? 1.3 : 2.2);
-        this.vx = this.facing * push;
-        this.faceNearest(1.0);
-        this.game.audio.play(d.sound || 'swing');
-    }
-
-    faceNearest(range) {
-        let best = null, bd = 1e9;
-        for (const e of this.game.actors) {
-            if (e === this || e.dead || e.team === this.team) continue;
-            const d = Math.abs(e.x - this.x) + Math.abs(e.z - this.z) * 1.6;
-            if (d < bd) { bd = d; best = e; }
-        }
-        if (best && bd < (range || 1.9)) this.facing = U.sign(best.x - this.x) || this.facing;
-    }
-
-    /* ============================================================
-     * 必杀技
-     * ========================================================== */
-    canSkill() {
-        if (this.y > 0) return false;
-        if (this.state === 'down' || this.state === 'downA' || this.state === 'hurt') return false;
-        return this.rage >= 50;
-    }
-
-    startSkill() {
-        const tier = this.rage >= this.maxRage ? 1 : 0;
-        this.skillDef = SKILL_DEFS[this.kit.skill];
-        this.rage = tier === 1 ? 0 : Math.max(0, this.rage - (this.skillDef.cost || 50));
-        this.skillTier = tier;
-        this.skillFired = new Set();
-        this.stateT = 0;
-        this.setState('skill');
-        this.atkDef = null;
-        this.invuln = Math.max(this.invuln, this.skillDef.invulnTo || 0);
-        this.hitList = new Set();
-
-        const g = this.game;
-        g.fx.addFlash(0.5, '#FFFFFF');
-        g.fx.addShake(7);
-        g.fx.stop(0.16);
-        g.fx.wave({ x: this.x, y: 0, z: this.z }, 150, '#FFD166', 0.45, 5);
-        g.audio.play('skill');
-        if (this.skillDef.onStart) this.skillDef.onStart(this);
-        g.showSkillBanner(this.kit.skillName, tier === 1);
-    }
-
-    tickSkill(dt) {
-        const d = this.skillDef;
-        const t = this.stateT;
-        const tierMul = this.skillTier === 1 ? 1.55 : 1.0;
-        const g = this.game;
-
-        for (const m of (d.move || [])) {
-            if (t >= m.at && t < m.at + (m.dur || 0.3)) {
-                this.vx = this.facing * m.vx;
-            }
-        }
-
-        const c = this.chest();
-        d.hits.forEach((h, i) => {
-            if (t >= h.at && !this.skillFired.has(i)) {
-                this.skillFired.add(i);
-                const hh = Object.assign({}, h, {
-                    dmgMul: (h.dmgMul || 1) * tierMul,
-                    multi: true
-                });
-                this.hitList = new Set();
-                let any;
-                if (h.radius) {
-                    any = this.hitRadial(hh);
-                    g.fx.wave({ x: this.x, y: 0, z: this.z }, 240, h.hue || '#FFD166', 0.45, 6);
-                } else {
-                    g.fx.slash({ x: c.x + this.facing * 0.55, y: c.y, z: c.z },
-                        1.45, this.facing, h.kbUp ? 'v' : 'h', h.hue || '#FFE9A8');
-                    any = this.hitArc(hh);
-                }
-                if (h.sound) g.audio.play(h.sound);
-                if (any && d.onHit) d.onHit(this);
-                if (any) g.fx.addShake(6);
-            }
-        });
-
-        this.trailT -= dt;
-        if (this.trailT <= 0) {
-            this.trailT = 0.045;
-            g.fx.ghost(this);
-        }
-
-        if (t >= d.dur) {
-            if (d.onEnd) d.onEnd(this);
-            this.setState('idle');
-            this.skillDef = null;
-            this.invuln = Math.max(this.invuln, 0.22);
-            this.vx = 0;
-        }
-    }
-
-    /* ============================================================
-     * 回调
-     * ========================================================== */
-    addRage(v) {
-        if (this.dead) return;
-        this.rage = U.clamp(this.rage + v, 0, this.maxRage);
-    }
-
-    registerHit(dmg, killed) {
-        this.hitsLanded++;
-        this.combo++;
-        this.comboT = 1.5;
-        this.comboBest = Math.max(this.comboBest, this.combo);
-        this.addRage(killed ? 3.2 : 1.5);
-        this.score = Math.round(this.score + Math.round(dmg) * (1 + this.combo * 0.03) * 10);
-        if (killed) this.score += 500;
-    }
-
-    onLaunch(h) { }
-
-    takeHit(h) {
-        const r = super.takeHit(h);
-        if (!r) return r;
-        if (this.lastBlockPerfect && this.hp > 0) {
-            this.perfectGuards++;
-            this.counterWindow = 0.55;
-            this.addRage(9);
-            this.score += 200;
-        } else if (this.hp > 0) {
-            this.addRage(4.5);
-            this.combo = 0; this.comboT = 0;
-        }
-        return r;
-    }
-
-    die(h) {
-        if (this.dead) return;
-        this.lives--;
-        this.game.fx.addFlash(0.7, '#FF5A3C');
-        this.game.fx.addShake(14);
-        this.combo = 0;
-        super.die(h);
-        this.respawnT = 1.5;
-    }
-
-    respawn() {
-        this.dead = false;
-        this.hp = this.maxHp;
-        this.y = 0; this.vy = 0; this.vx = 0; this.vz = 0;
-        this.state = 'idle'; this.stateT = 0;
-        this.invuln = 2.2;
+        this.invuln = 0;
         this.flash = 0;
-        this.rage = Math.max(0, this.rage - 25);
-        // 死亡瞬间可能还在出招/释放技能，残留下来的招式数据会在复活后
-        // 立刻"续播"，导致刚站起来就自动挥刀。
-        this.atkDef = null;
-        this.skillDef = null;
-        this.skillFired = null;
-        this.hitList = new Set();
-        this.telegraph = 0;
-        this.stun = 0;
-        this.comboStep = 0;
-        this.comboQueued = false;
-        this.combo = 0;
-        this.comboT = 0;
-        this.counterWindow = 0;
-        this.airAttackUsed = false;
-        this.facing = 1;
-        this.z = 2.0;
-        this.x = Math.max(this.game.cam.x - 3.0, this.game.arena.min + 1);
-        this.game.fx.addFlash(0.35, '#FFD166');
-        this.game.audio.play('heal');
+        this.walkPhase = 0;
+        this.time = 0;
+
+        this.skillCd = 0;
+        this.buffDmg = 0;
+        this.buffTimer = 0;
+        this.dmgReduce = 0;
+        this.reduceTimer = 0;
+        this.rapidTimer = 0;
+
+        this.dead = false;
+        this.revives = stats.revive;
+        this.hitStreak = 0;
+        this.streakTarget = null;
+        this.streakTimer = 0;
     }
-}
+
+    Player.prototype.finalDamage = function (crit, targetIsBoss) {
+        var s = this.stats;
+        var dmg = s.damage;
+        if (crit) dmg *= s.critMul;
+
+        // 濒死协议
+        if (s.lowHpRage > 0 && this.hp / this.maxHp < 0.35) dmg *= (1 + s.lowHpRage);
+        // 张飞被动
+        if (this.char.id === 'zhangfei' && this.hp / this.maxHp < 0.4) dmg *= 1.25;
+        // 主动 buff
+        dmg *= (1 + this.buffDmg);
+        // 连击加成
+        if (s.consecutiveHit > 0) dmg *= (1 + Math.min(0.4, this.hitStreak * s.consecutiveHit));
+        // Boss 特攻
+        if (targetIsBoss) dmg *= (1 + s.bossMul);
+        // 赵云被动
+        if (this.char.id === 'zhaoyun' && this.rapidTimer > 0) dmg *= 1.0;
+
+        return dmg;
+    };
+
+    Player.prototype.currentFireRate = function () {
+        var r = this.stats.fireRate;
+        if (this.char.id === 'zhaoyun' && this.rapidTimer > 0) r *= 1.25;
+        return r;
+    };
+
+    Player.prototype.update = function (dt, room) {
+        if (this.dead) return;
+        this.time += dt;
+        var s = this.stats;
+        var In = G.Input;
+
+        // —— 计时器 ——
+        this.fireCd -= dt;
+        this.dashCd -= dt;
+        this.skillCd -= dt;
+        this.invuln = Math.max(0, this.invuln - dt);
+        this.flash = Math.max(0, this.flash - dt * 4);
+        this.muzzle = Math.max(0, this.muzzle - dt * 7);
+        this.coyote -= dt;
+        this.jumpBuf -= dt;
+        this.buffTimer -= dt;
+        if (this.buffTimer <= 0) this.buffDmg = 0;
+        this.reduceTimer -= dt;
+        if (this.reduceTimer <= 0) this.dmgReduce = 0;
+        this.rapidTimer -= dt;
+        this.streakTimer -= dt;
+        if (this.streakTimer <= 0) { this.hitStreak = 0; this.streakTarget = null; }
+
+        // —— 回血 ——
+        if (s.regen > 0 && this.hp < this.maxHp) {
+            this.hp = Math.min(this.maxHp, this.hp + s.regen * dt);
+        }
+
+        // —— 瞄准 ——
+        var aim = In.aimVec(this.x, this.y - 32, this.facing);
+        this.aimAngle = Math.atan2(aim.y, aim.x);
+        if (aim.usingMouse) this.facing = Math.cos(this.aimAngle) >= 0 ? 1 : -1;
+        this.dir = this.facing;
+
+        // —— 冲刺触发 ——
+        var dashKey = In.pressed.ShiftLeft || In.pressed.ShiftRight || In.pressed.KeyL;
+        if (dashKey && this.dashCd <= 0 && this.dashLeft > 0 && this.dashT <= 0) {
+            this.dashT = 0.17;
+            this.dashCd = s.dashCd;
+            this.dashLeft--;
+            this.dashDir = this.facing;
+            this.invuln = Math.max(this.invuln, 0.26);
+            G.Audio.play('dash');
+            G.FX.ring(this.x, this.y - 26, 6, 34, this.char.color2, 0.3, 3);
+            for (var i = 0; i < 8; i++) {
+                G.FX.particle({
+                    x: this.x + U.jitter(8), y: this.y - U.rand(6, 46),
+                    vx: -this.dashDir * U.rand(40, 180), vy: U.jitter(50),
+                    life: 0.28, size: 2.4, color: this.char.color2, grav: 0
+                });
+            }
+            if (this.char.id === 'zhaoyun') this.rapidTimer = 1.5;
+        }
+
+        // 落地/贴地时恢复冲刺次数
+        if (this.onGround) {
+            this.dashLeft = s.dashCount;
+        }
+
+        // —— 水平移动 ——
+        var mv = 0;
+        if (In.isDown('KeyA') || In.isDown('ArrowLeft')) mv -= 1;
+        if (In.isDown('KeyD') || In.isDown('ArrowRight')) mv += 1;
+
+        if (this.dashT > 0) {
+            this.dashT -= dt;
+            this.vx = this.dashDir * 820;
+            this.vy *= 0.82;
+            this.dashTrail.push({ x: this.x, y: this.y, t: 0.22 });
+            if (this.dashT <= 0) this.vx *= 0.45;
+        } else {
+            var target = mv * s.moveSpeed;
+            var accel = this.onGround ? ACCEL_GROUND : ACCEL_AIR;
+            if (mv !== 0) {
+                this.vx = U.approach(this.vx, target, accel * dt);
+            } else if (this.onGround) {
+                this.vx = U.approach(this.vx, 0, FRICTION * dt);
+            } else {
+                this.vx *= Math.pow(0.86, dt * 60);
+            }
+            if (mv !== 0 && !aim.usingMouse) this.facing = mv > 0 ? 1 : -1;
+        }
+
+        // —— 跳跃 ——
+        var jumpPress = In.pressed.Space || In.pressed.KeyW || In.pressed.ArrowUp || In.pressed.KeyK;
+        if (jumpPress) this.jumpBuf = JUMP_BUFFER;
+
+        if (this.jumpBuf > 0) {
+            if (this.onGround || this.coyote > 0) {
+                this.vy = -s.jump;
+                this.onGround = false;
+                this.coyote = 0;
+                this.jumpBuf = 0;
+                this.jumpsLeft = s.doubleJump ? 1 : 0;
+                G.Audio.play('jump');
+                G.FX.burst(this.x, this.y, this.char.color2, 5, 90, { life: 0.25, size: 1.8, grav: 60 });
+            } else if (this.jumpsLeft > 0) {
+                this.vy = -s.jump * 0.92;
+                this.jumpsLeft--;
+                this.jumpBuf = 0;
+                G.Audio.play('jump');
+                G.FX.ring(this.x, this.y - 10, 4, 22, this.char.color, 0.26, 2);
+            }
+        }
+
+        // 松手小跳
+        var jumpHeld = In.isDown('Space') || In.isDown('KeyW') || In.isDown('ArrowUp') || In.isDown('KeyK');
+        if (!jumpHeld && this.vy < -180) this.vy += GRAVITY * 1.5 * dt;
+
+        // —— 重力 ——
+        if (this.dashT > 0) {
+            this.vy += GRAVITY * 0.25 * dt;
+        } else {
+            this.vy += GRAVITY * dt;
+        }
+        this.vy = Math.min(this.vy, MAX_FALL);
+
+        // —— 碰撞 ——
+        var wasGround = this.onGround;
+        this.onGround = false;
+        this.moveAndCollide(dt, room);
+        this.wasGround = wasGround;
+        if (this.onGround && !wasGround && this.vy >= 0) {
+            G.Audio.play('land');
+            G.FX.burst(this.x, this.y, '#8ff9ff', 4, 70, { life: 0.2, size: 1.6, grav: 120 });
+        }
+        if (this.onGround) {
+            this.coyote = COYOTE;
+            this.jumpsLeft = s.doubleJump ? 1 : 0;
+        }
+
+        // 冲刺残影衰减
+        for (var d = this.dashTrail.length - 1; d >= 0; d--) {
+            this.dashTrail[d].t -= dt;
+            if (this.dashTrail[d].t <= 0) this.dashTrail.splice(d, 1);
+        }
+
+        // 走路动画相位
+        if (this.onGround && Math.abs(this.vx) > 20) {
+            this.walkPhase += Math.abs(this.vx) * dt * 0.055;
+        } else {
+            this.walkPhase = U.damp(this.walkPhase, Math.round(this.walkPhase / Math.PI) * Math.PI, 8, dt);
+        }
+
+        // —— 射击 ——
+        var wantFire = In.mouse.down || In.isDown('KeyJ');
+        if (wantFire && this.fireCd <= 0) {
+            this.shoot(room);
+            this.fireCd = 1 / this.currentFireRate();
+        }
+
+        // —— 技能 ——
+        var skillKey = In.mouse.pressed && In.isDown('ShiftLeft') ? false : (In.pressed.KeyI || In.pressed.KeyQ);
+        if (In.pressed.KeyI || In.pressed.KeyQ) skillKey = true;
+        if (skillKey && this.skillCd <= 0) this.useSkill(room);
+    };
+
+    Player.prototype.moveAndCollide = function (dt, room) {
+        var plats = room.platforms;
+        var hw = this.w / 2;
+
+        // X 轴
+        this.x += this.vx * dt;
+        for (var i = 0; i < plats.length; i++) {
+            var p = plats[i];
+            if (p.oneWay) continue;
+            if (this.x + hw > p.x && this.x - hw < p.x + p.w &&
+                this.y > p.y && this.y - this.h < p.y + p.h) {
+                if (this.vx > 0) this.x = p.x - hw;
+                else if (this.vx < 0) this.x = p.x + p.w + hw;
+                this.vx = 0;
+            }
+        }
+
+        // 房间左右边界
+        if (this.x - hw < 14) { this.x = 14 + hw; this.vx = Math.max(0, this.vx); }
+        if (this.x + hw > 946) { this.x = 946 - hw; this.vx = Math.min(0, this.vx); }
+
+        // Y 轴
+        this.y += this.vy * dt;
+        for (var j = 0; j < plats.length; j++) {
+            var q = plats[j];
+            if (this.x + hw <= q.x || this.x - hw >= q.x + q.w) continue;
+
+            var feet = this.y;
+            var head = this.y - this.h;
+
+            if (q.oneWay) {
+                // 单向平台：只有下落且上一帧在平台上方才踩住
+                if (this.vy >= 0 && feet >= q.y && feet - this.vy * dt <= q.y + 6) {
+                    this.y = q.y;
+                    this.vy = 0;
+                    this.onGround = true;
+                }
+                continue;
+            }
+
+            if (feet > q.y && head < q.y + q.h) {
+                if (this.vy >= 0) {
+                    this.y = q.y;
+                    this.vy = 0;
+                    this.onGround = true;
+                } else {
+                    this.y = q.y + q.h + this.h;
+                    this.vy = 0;
+                }
+            }
+        }
+
+        // 地板兜底
+        if (this.y > 470) {
+            this.y = 470;
+            this.vy = 0;
+            this.onGround = true;
+        }
+    };
+
+    Player.prototype.shoot = function (room) {
+        var s = this.stats;
+        var p = this;
+        var n = s.bulletCount;
+        var baseA = this.aimAngle;
+
+        // 连续命中/回响计数
+        this.shotIndex++;
+        var echo = s.echoShot && this.shotIndex % 5 === 0;
+
+        for (var i = 0; i < n; i++) {
+            var off = 0;
+            if (n > 1) off = (i / (n - 1) - 0.5) * s.spread * (n - 1);
+            var a = baseA + off + U.jitter(s.spread * 0.35);
+
+            // 刘备双持交替：左右手位置偏移
+            var handOff = 0;
+            if (this.char.weapon.alternating) {
+                this.altSide *= -1;
+                handOff = this.altSide * 5;
+            }
+
+            var muzzleX = this.x + Math.cos(a) * 26 + Math.cos(a + Math.PI / 2) * handOff;
+            var muzzleY = this.y - 32 + Math.sin(a) * 26 + Math.sin(a + Math.PI / 2) * handOff;
+
+            var crit = Math.random() < s.crit;
+            var dmg = this.finalDamage(crit, false) * (echo ? 2 : 1);
+
+            G.Bullets.spawn({
+                x: muzzleX, y: muzzleY,
+                vx: Math.cos(a) * s.bulletSpeed,
+                vy: Math.sin(a) * s.bulletSpeed,
+                damage: dmg,
+                radius: (s.heavy ? 7.5 : 3.4) * s.bulletSize,
+                color: this.char.color2,
+                core: '#ffffff',
+                friendly: true,
+                pierce: s.pierce,
+                bounce: s.bounce,
+                homing: s.homing,
+                life: 1.5,
+                shape: s.heavy ? 'orb' : 'bolt',
+                crit: crit,
+                heavy: s.heavy,
+                size: s.bulletSize
+            });
+        }
+
+        this.muzzle = 1;
+        if (s.heavy) G.Audio.play('shootHeavy');
+        else G.Audio.play('shoot', this.char.id === 'zhaoyun' ? 1 : 0);
+
+        // 轻微后坐
+        this.vx -= Math.cos(baseA) * (s.heavy ? 42 : 12);
+        if (echo) G.FX.ring(this.x, this.y - 32, 4, 20, '#ffc94a', 0.24, 2);
+    };
+
+    Player.prototype.useSkill = function (room) {
+        var sk = this.char.skill;
+        var s = this.stats;
+        this.skillCd = sk.cd;
+        G.Audio.play('levelup');
+
+        if (sk.id === 'rende') {
+            // 刘备：治疗 + 减伤
+            this.heal(this.maxHp * 0.3);
+            this.dmgReduce = 0.5;
+            this.reduceTimer = 3;
+            this.invuln = Math.max(this.invuln, 0.5);
+            G.FX.ring(this.x, this.y - 26, 10, 70, '#ffc94a', 0.55, 4);
+            G.FX.burst(this.x, this.y - 26, '#ffc94a', 22, 180, { life: 0.7, size: 2.6, grav: -40 });
+            G.Audio.play('heal');
+        } else if (sk.id === 'wusheng') {
+            // 关羽：巨型刀光
+            var a = this.aimAngle;
+            G.Bullets.spawn({
+                x: this.x + Math.cos(a) * 34, y: this.y - 32 + Math.sin(a) * 34,
+                vx: Math.cos(a) * 620, vy: Math.sin(a) * 620,
+                damage: this.finalDamage(false) * 3.2,
+                radius: 17, color: '#5bff9e', core: '#eafff6',
+                friendly: true, pierce: 99, life: 0.95,
+                shape: 'wave', size: 2
+            });
+            G.FX.ring(this.x, this.y - 32, 8, 60, '#5bff9e', 0.42, 5);
+            G.FX.shake(7);
+            G.Audio.play('shootHeavy');
+        } else if (sk.id === 'paoxiao') {
+            // 张飞：范围震慑
+            var R = 215;
+            for (var i = room.enemies.length - 1; i >= 0; i--) {
+                var e = room.enemies[i];
+                if (e.dead) continue;
+                if (U.dist(this.x, this.y - 26, e.x, e.y - e.def.h * 0.5) < R) {
+                    e.hurt(this.finalDamage(false) * 1.5, this.x, true);
+                    e.knockback(260, e.x > this.x ? 1 : -1);
+                }
+            }
+            this.buffDmg = 0.4;
+            this.buffTimer = 5;
+            G.FX.ring(this.x, this.y - 26, 12, R, '#a86bff', 0.5, 7);
+            G.FX.ring(this.x, this.y - 26, 6, R * 0.65, '#ff8a3d', 0.4, 4);
+            G.FX.shake(11);
+            G.Audio.play('explode', true);
+        } else if (sk.id === 'longdan') {
+            // 赵云：瞬闪 + 撞击伤害
+            var ang = this.aimAngle;
+            var dist = 260;
+            var sx = this.x, sy = this.y;
+            var tx = U.clamp(this.x + Math.cos(ang) * dist, 32, 928);
+            var ty = U.clamp(this.y - 26 + Math.sin(ang) * dist * 0.75, 100, 466) + 26;
+
+            for (var k = room.enemies.length - 1; k >= 0; k--) {
+                var en = room.enemies[k];
+                if (en.dead) continue;
+                var d = this.pointSegDist(en.x, en.y - en.def.h * 0.5, sx, sy - 26, tx, ty - 26);
+                if (d < 46 + en.def.radius) {
+                    en.hurt(this.finalDamage(false) * 2.2, this.x, true);
+                    en.knockback(200, en.x > sx ? 1 : -1);
+                }
+            }
+
+            // 路径残影
+            for (var m = 1; m <= 8; m++) {
+                var t = m / 8;
+                G.FX.particle({
+                    x: U.lerp(sx, tx, t), y: U.lerp(sy - 26, ty - 26, t),
+                    vx: 0, vy: 0, life: 0.3 + t * 0.15, size: 7 - t * 3,
+                    color: '#8ff9ff', grav: 0, drag: 1
+                });
+            }
+            this.x = tx; this.y = ty;
+            this.vx = Math.cos(ang) * 200;
+            this.invuln = Math.max(this.invuln, 0.4);
+            this.rapidTimer = 1.5;
+            G.FX.ring(tx, ty - 26, 6, 46, '#8ff9ff', 0.35, 3);
+            G.Audio.play('dash');
+        }
+    };
+
+    Player.prototype.pointSegDist = function (px, py, x1, y1, x2, y2) {
+        var dx = x2 - x1, dy = y2 - y1;
+        var l2 = dx * dx + dy * dy;
+        if (l2 === 0) return U.dist(px, py, x1, y1);
+        var t = U.clamp(((px - x1) * dx + (py - y1) * dy) / l2, 0, 1);
+        return U.dist(px, py, x1 + t * dx, y1 + t * dy);
+    };
+
+    Player.prototype.hurt = function (amount, fromX, ignoreInvuln) {
+        if (this.dead) return false;
+        if (!ignoreInvuln && this.invuln > 0) return false;
+
+        var s = this.stats;
+        var dmg = amount * s.dmgTakenMul;
+
+        // 减伤
+        dmg = Math.max(1, dmg - s.armor);
+        if (this.dmgReduce > 0) dmg *= (1 - this.dmgReduce);
+
+        // 护盾优先
+        if (this.shield > 0) {
+            var absorbed = Math.min(this.shield, dmg);
+            this.shield -= absorbed;
+            dmg -= absorbed;
+            G.FX.ring(this.x, this.y - 28, 10, 26, '#8ff9ff', 0.3, 2);
+            if (dmg <= 0) {
+                this.invuln = Math.max(this.invuln, 0.4);
+                G.Audio.play('hit');
+                return true;
+            }
+        }
+
+        this.hp -= dmg;
+        this.flash = 1;
+        this.invuln = 0.72 + s.invulnAdd;
+        this.hitStreak = 0;
+
+        // 击退
+        var dir = fromX === undefined ? -this.facing : (this.x >= fromX ? 1 : -1);
+        this.vx = dir * 210;
+        this.vy = Math.min(this.vy, -150);
+
+        G.FX.text(this.x, this.y - this.h - 6, '-' + Math.round(dmg), '#ff4b5c', 17);
+        G.FX.burst(this.x, this.y - 30, '#ff4b5c', 10, 150, { life: 0.4, size: 2.2 });
+        G.FX.shake(9);
+        G.FX.hit(0.06);
+        G.FX.flash('#ff2f8e', 0.22);
+        G.Audio.play('hurt');
+
+        if (this.hp <= 0) {
+            this.hp = 0;
+            if (this.revives > 0) {
+                this.revives--;
+                this.hp = Math.round(this.maxHp * 0.5);
+                this.invuln = 2.2;
+                G.FX.ring(this.x, this.y - 28, 10, 90, '#ffc94a', 0.8, 6);
+                G.FX.flash('#ffc94a', 0.6);
+                G.Audio.play('levelup');
+            } else {
+                this.die();
+            }
+        }
+        return true;
+    };
+
+    Player.prototype.heal = function (amount) {
+        if (this.dead) return;
+        this.hp = Math.min(this.maxHp, this.hp + amount);
+    };
+
+    Player.prototype.addShield = function (amount) {
+        this.maxShield = Math.max(this.maxShield, this.stats.shield);
+        this.shield = Math.min(this.maxShield, this.shield + amount);
+    };
+
+    Player.prototype.refreshStats = function (stats) {
+        var oldMax = this.maxHp;
+        this.stats = stats;
+        this.maxHp = stats.maxHp;
+        this.maxShield = stats.shield;
+        if (this.maxHp > oldMax) this.hp += (this.maxHp - oldMax);
+        this.hp = Math.min(this.hp, this.maxHp);
+    };
+
+    Player.prototype.die = function () {
+        if (this.dead) return;
+        this.dead = true;
+        G.Audio.play('death');
+        G.FX.burst(this.x, this.y - 26, this.char.color, 46, 300, { life: 1.1, size: 3.4, grav: 200 });
+        G.FX.ring(this.x, this.y - 26, 10, 120, this.char.color2, 0.9, 5);
+        G.FX.shake(20);
+        G.FX.flash('#ffffff', 0.7);
+    };
+
+    Player.prototype.draw = function (ctx) {
+        if (this.dead) return;
+
+        // 冲刺残影
+        for (var i = 0; i < this.dashTrail.length; i++) {
+            var t = this.dashTrail[i];
+            ctx.globalAlpha = (t.t / 0.22) * 0.28;
+            ctx.fillStyle = this.char.color2;
+            ctx.beginPath();
+            ctx.ellipse(t.x, t.y - 28, 9, 26, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.globalAlpha = 1;
+        }
+
+        G.Sprites.drawPlayer(ctx, this);
+
+        // 护盾光圈
+        if (this.shield > 0) {
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.globalAlpha = 0.16 + 0.06 * Math.sin(this.time * 4);
+            ctx.strokeStyle = '#8ff9ff';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.ellipse(this.x, this.y - 28, 20, 34, 0, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+        }
+
+        // 减伤光环
+        if (this.dmgReduce > 0) {
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.globalAlpha = 0.3;
+            ctx.strokeStyle = '#ffc94a';
+            ctx.lineWidth = 2.4;
+            ctx.beginPath();
+            ctx.arc(this.x, this.y - 26, 28 + Math.sin(this.time * 7) * 2, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+        }
+
+        // 伤害加成标记
+        if (this.buffDmg > 0) {
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.globalAlpha = 0.5;
+            ctx.strokeStyle = '#a86bff';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(this.x, this.y - 52, 6, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+        }
+    };
+
+    G.Player = Player;
+})();

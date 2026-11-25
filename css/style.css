@@ -1,73 +1,100 @@
+:root {
+    --bg: #05030d;
+    --cyan: #35f2e6;
+    --magenta: #ff2f8e;
+    --gold: #ffc94a;
+}
+
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
 html, body {
     width: 100%;
     height: 100%;
+    background: radial-gradient(ellipse at 50% 40%, #150a2c 0%, #05030d 70%);
     overflow: hidden;
-    background: #0b0908;
-    background-image:
-        radial-gradient(ellipse at 50% 0%, #2a1d14 0%, #14100c 55%, #080605 100%);
-    font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
-    color: #f4ede0;
-    user-select: none;
-    -webkit-user-select: none;
+    font-family: "Noto Sans SC", "Microsoft YaHei", "PingFang SC", sans-serif;
+    color: #cfe9ff;
 }
 
-#stage {
-    width: 100%;
-    height: 100%;
+#app {
+    position: absolute;
+    inset: 0;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 12px;
+    gap: 10px;
 }
 
 #frame {
     position: relative;
-    border-radius: 10px;
-    padding: 4px;
-    background: linear-gradient(160deg, #6b4a20 0%, #3b2716 40%, #241708 100%);
+    line-height: 0;
+    border-radius: 4px;
     box-shadow:
-        0 0 0 1px rgba(242, 193, 78, 0.35),
-        0 18px 60px rgba(0, 0, 0, 0.75),
-        0 0 90px rgba(242, 193, 78, 0.08);
+        0 0 0 1px rgba(53, 242, 230, 0.30),
+        0 0 24px rgba(53, 242, 230, 0.16),
+        0 0 90px rgba(255, 47, 142, 0.13),
+        0 22px 70px rgba(0, 0, 0, 0.75);
 }
 
-#frame::after {
-    content: "";
-    position: absolute;
-    inset: 4px;
-    border-radius: 7px;
-    pointer-events: none;
-    box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.55);
-}
-
-canvas {
+#game {
     display: block;
-    border-radius: 7px;
-    background: #14100c;
+    background: #06030f;
+    border-radius: 4px;
+    cursor: crosshair;
 }
 
-/* WebGL 画面在下，UI 覆盖层在上，两者共用 800x600 逻辑尺寸 */
-#gameCanvas { position: relative; z-index: 1; }
-
-#uiCanvas {
+/* 扫描线 + 暗角，纯 CSS 后处理，不占 canvas 性能 */
+#scanlines {
     position: absolute;
-    left: 4px;
-    top: 4px;
-    z-index: 2;
-    background: transparent;
+    inset: 0;
     pointer-events: none;
+    border-radius: 4px;
+    background: repeating-linear-gradient(
+        to bottom,
+        rgba(0, 0, 0, 0) 0px,
+        rgba(0, 0, 0, 0) 2px,
+        rgba(0, 0, 0, 0.16) 3px,
+        rgba(0, 0, 0, 0.16) 4px
+    );
+    opacity: 0.55;
+    mix-blend-mode: multiply;
 }
 
-#tip {
-    font-size: 13px;
-    letter-spacing: 0.6px;
-    color: rgba(242, 193, 78, 0.62);
-    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+#vignette {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: 4px;
+    background: radial-gradient(ellipse at 50% 50%, rgba(0,0,0,0) 55%, rgba(2,0,8,0.55) 100%);
 }
 
-@media (max-height: 720px) {
-    #tip { display: none; }
+#tips {
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    color: rgba(140, 200, 230, 0.55);
+    text-align: center;
+    user-select: none;
+    white-space: nowrap;
+}
+
+#errbox {
+    position: fixed;
+    left: 0;
+    bottom: 0;
+    max-height: 45vh;
+    overflow: auto;
+    background: rgba(40, 0, 10, 0.92);
+    color: #ff6b8a;
+    font-family: Consolas, monospace;
+    font-size: 12px;
+    padding: 10px 14px;
+    white-space: pre-wrap;
+    z-index: 99;
+    border-top: 1px solid #ff2f8e;
+    width: 100%;
+}
+
+@media (max-height: 620px) {
+    #tips { display: none; }
 }

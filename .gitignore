@@ -1,8 +1,9 @@
 # 测试截图产物
 _shots/
 
-# WorkBuddy 工作区数据（含记忆日志，不入库）
+# 各 AI 工具的本地工作区数据（不入库；项目记忆见 AGENTS.md 与 CLAUDE.md）
 .workbuddy/
+.claude/settings.local.json
 
 # 编辑器与系统文件
 .vscode/
@@ -12,3 +13,6 @@ Thumbs.db
 
 # 测试运行日志（临时产物）
 _test/*.log
+
+# 一次性分享产物（zip 包，不入库）
+.trae-html-share-packages/

@@ -2,53 +2,70 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>三国战纪 · 横版动作 · three.js</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>霓虹三国 · 义体深渊</title>
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-<div id="stage">
+<div id="app">
     <div id="frame">
-        <canvas id="gameCanvas" width="800" height="600"></canvas>
-        <canvas id="uiCanvas" width="800" height="600"></canvas>
+        <canvas id="game" width="960" height="540"></canvas>
+        <div id="scanlines"></div>
+        <div id="vignette"></div>
     </div>
-    <div id="tip">键盘 / 手柄 · WASD 移动 · J 攻击 · K 跳跃 · 空格 防御 · L 必杀 · M 静音 · Esc 暂停</div>
+    <div id="tips">WASD 移动 · 鼠标瞄准 · 左键射击 · 空格 跳跃 · Shift 冲刺 · Q 技能 · E 交互 · Esc 暂停</div>
 </div>
 <script>
 window.__lastErr = '';
-window.addEventListener('error', function(e) {
-    window.__lastErr = (e.filename || '') + ':' + (e.lineno || '') + ' ' + (e.message || e.error && e.error.stack);
-    document.body.insertAdjacentHTML('beforeend', '<pre style="color:#f55;white-space:pre-wrap;font-size:12px;padding:10px;">' + window.__lastErr + '</pre>');
+function __showErr(msg) {
+    window.__lastErr = String(msg);
+    var box = document.getElementById('errbox');
+    if (!box) {
+        box = document.createElement('pre');
+        box.id = 'errbox';
+        document.body.appendChild(box);
+    }
+    box.textContent = window.__lastErr;
+}
+window.addEventListener('error', function (e) {
+    __showErr((e.filename || '') + ':' + (e.lineno || '') + '\n' + (e.message || (e.error && e.error.stack)));
 });
-window.addEventListener('unhandledrejection', function(e) {
-    window.__lastErr = 'PROMISE ' + (e.reason && e.reason.stack || e.reason);
-    document.body.insertAdjacentHTML('beforeend', '<pre style="color:#f55;white-space:pre-wrap;font-size:12px;padding:10px;">' + window.__lastErr + '</pre>');
+window.addEventListener('unhandledrejection', function (e) {
+    __showErr('PROMISE ' + (e.reason && e.reason.stack || e.reason));
 });
 </script>
 
-<script src="vendor/three.min.js"></script>
-
+<!-- 核心 -->
 <script src="js/core/utils.js"></script>
-<script src="js/core/constants.js"></script>
+<script src="js/core/rng.js"></script>
 <script src="js/core/input.js"></script>
 <script src="js/core/audio.js"></script>
 
-<script src="js/data/looks.js"></script>
-<script src="js/data/level.js"></script>
+<!-- 数据 -->
+<script src="js/data/characters.js"></script>
+<script src="js/data/items.js"></script>
+<script src="js/data/enemies.js"></script>
+<script src="js/data/floors.js"></script>
 
-<script src="js/render/toon.js"></script>
-<script src="js/render/weapons.js"></script>
-<script src="js/render/character.js"></script>
-<script src="js/render/environment.js"></script>
-<script src="js/render/fx3d.js"></script>
-<script src="js/render/stage.js"></script>
+<!-- 渲染 -->
+<script src="js/render/neon.js"></script>
+<script src="js/render/sprites.js"></script>
+<script src="js/render/fx.js"></script>
+<script src="js/render/background.js"></script>
+<script src="js/render/hud.js"></script>
 
-<script src="js/entities/actor.js"></script>
+<!-- 实体 -->
+<script src="js/entities/bullet.js"></script>
 <script src="js/entities/player.js"></script>
 <script src="js/entities/enemy.js"></script>
-<script src="js/entities/projectile.js"></script>
-<script src="js/entities/items.js"></script>
-<script src="js/ui.js"></script>
-<script src="js/game.js"></script>
+<script src="js/entities/boss.js"></script>
+
+<!-- 玩法 -->
+<script src="js/game/stats.js"></script>
+<script src="js/game/room.js"></script>
+<script src="js/game/map.js"></script>
+<script src="js/game/run.js"></script>
+<script src="js/ui/screens.js"></script>
+<script src="js/main.js"></script>
 </body>
 </html>
