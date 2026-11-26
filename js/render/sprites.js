@@ -563,6 +563,36 @@
         var shoulderX = dir * bw * 0.75;
         var shoulderY = -34 * st.bodyH;
 
+        /* 挥击：刀刃真的在扫。swingP 从 0 走到 1，刀身角度从 +half 扫到 -half，
+           再叠一层残影弧，玩家才看得出这一下的方向和范围。 */
+        var halfArc = (p.swingArc || 0) * 0.5;
+        var swingP = (p.swingT > 0 && p.swingDur > 0) ? 1 - p.swingT / p.swingDur : 0;
+        var sweep = p.swingT > 0 ? (0.5 - swingP) * (p.swingArc || 0) * (p.swingDir || 1) : 0;
+        var aimUse = aim + sweep;
+
+        if (p.swingT > 0) {
+            var sA0 = aim - halfArc * (p.swingDir || 1);
+            var sA1 = aim + halfArc * (p.swingDir || 1);
+            var loA = Math.min(sA0, sA1), hiA = Math.max(sA0, sA1);
+            var kS = p.swingT / p.swingDur;
+            var arcY = -30 * st.bodyH;
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.globalAlpha = 0.32 * kS;
+            ctx.strokeStyle = ch.color;
+            ctx.lineWidth = 9 * kS + 3;
+            ctx.beginPath();
+            ctx.arc(0, arcY, p.swingReach * 0.8, loA, hiA);
+            ctx.stroke();
+            ctx.globalAlpha = 0.75 * kS;
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.arc(0, arcY, p.swingReach * 0.86, loA, hiA);
+            ctx.stroke();
+            ctx.restore();
+        }
+
         // 后臂
         bone(ctx, -dir * bw * 0.6, shoulderY + 2, -dir * bw * 0.3, shoulderY + 12, 4.4, col('#1a2033', flash), ink);
 
@@ -576,27 +606,27 @@
             ctx.restore();
         }
 
-        // 前臂跟随瞄准
-        var handX = shoulderX + Math.cos(aim) * 11;
-        var handY = shoulderY + Math.sin(aim) * 11 + 2;
+        // 前臂跟随刀锋（挥击时用的是扫动后的角度）
+        var handX = shoulderX + Math.cos(aimUse) * 11;
+        var handY = shoulderY + Math.sin(aimUse) * 11 + 2;
         bone(ctx, shoulderX, shoulderY, handX, handY, 4.8, col('#232c47', flash), ink);
 
         ctx.save();
         ctx.translate(handX, handY);
-        ctx.rotate(aim);
+        ctx.rotate(aimUse);
         ctx.scale(flip, 1);
-        // 兵器长度也参与辨识：丈八蛇矛最长，双股剑最短
+        // 兵器长度必须和命中距离对得上，否则"看着够到、判定够不到"
         var wkind = ch.weapon.heavy ? 'guandao' : (ch.weapon.shotgun ? 'spear' : (ch.weapon.fast ? 'railgun' : 'twinblade'));
-        var wlen = ch.weapon.heavy ? 44 : (ch.weapon.shotgun ? 46 : (ch.weapon.fast ? 40 : 26));
+        var wlen = (ch.weapon.reach || 56) - 12;
         drawWeapon(ctx, wkind, ch.color, ch.color2, flash, wlen);
         ctx.restore();
 
-        // 枪口火光
-        if (p.muzzle > 0) {
-            var mx = handX + Math.cos(aim) * (wlen * 0.85);
-            var my = handY + Math.sin(aim) * (wlen * 0.85);
-            ctx.globalAlpha = p.muzzle * 3;
-            N.dot(ctx, mx, my, 3.4 + p.muzzle * 14, c2, 1);
+        // 刃光：只在挥击瞬间亮一下，位置贴刀尖
+        if (p.muzzle > 0 && p.swingT > 0) {
+            var mx = handX + Math.cos(aimUse) * (wlen * 0.92);
+            var my = handY + Math.sin(aimUse) * (wlen * 0.92);
+            ctx.globalAlpha = Math.min(1, p.muzzle);
+            N.dot(ctx, mx, my, 3 + p.muzzle * 8, c2, 1);
             ctx.globalAlpha = 1;
         }
 
@@ -772,6 +802,55 @@
                 }
                 ellipse(ctx, 0, 0, 14, 8, dark, c1, 1.8);
                 N.dot(ctx, dir * 7, -1, 2.2, c2, 1);
+                break;
+            }
+            case 'duelist': {  // 刀锋兵：单刀前压，起手抬刀、挥出前压
+                bone(ctx, -3, -16, -5, 0, 4.6, dark, ink);
+                bone(ctx, 3, -16, 5, 0, 4.6, dark, ink);
+                poly(ctx, [[-8, -16], [8, -16], [6, -34], [-6, -34]], dark, c1, 1.8);
+                ellipse(ctx, -8, -33, 4.4, 3.6, col('#2a1622', flash), c1, 1.1);
+                ellipse(ctx, 8, -33, 4.4, 3.6, col('#2a1622', flash), c1, 1.1);
+                ellipse(ctx, dir * 1, -41, 6.4, 6.6, dark, c1, 1.5);
+                ctx.fillStyle = c2;
+                ctx.fillRect(dir * 1 - 3.2, -43, 6.4, 2.4);
+
+                var dr = e.state === 'windup' ? -0.95 : (e.state === 'strike' ? 0.3 : -0.25);
+                ctx.save();
+                ctx.translate(0, -27);
+                ctx.scale(dir, 1);
+                ctx.rotate(dr);
+                ctx.strokeStyle = col('#2a3350', flash); ctx.lineWidth = 3;
+                ctx.beginPath(); ctx.moveTo(-5, 5); ctx.lineTo(13, -2); ctx.stroke();
+                ctx.strokeStyle = c2; ctx.lineWidth = 2.6;
+                ctx.beginPath();
+                ctx.moveTo(11, -2);
+                ctx.quadraticCurveTo(21, -9, 29, -15);
+                ctx.stroke();
+                ctx.restore();
+                break;
+            }
+            case 'brute': {    // 重甲刀兵：宽肩、巨刀，剪影比普通兵重一倍
+                bone(ctx, -6, -20, -9, 0, 7, dark, ink);
+                bone(ctx, 6, -20, 9, 0, 7, dark, ink);
+                poly(ctx, [[-13, -20], [13, -20], [11, -42], [-11, -42]], dark, c1, 2.2);
+                poly(ctx, [[-8, -38], [8, -38], [6, -23], [-6, -23]],
+                    col('#1a0f14', flash), c2, 1.2);
+                ellipse(ctx, -13, -40, 7, 6, col('#2a1a14', flash), c1, 1.6);
+                ellipse(ctx, 13, -40, 7, 6, col('#2a1a14', flash), c2, 1.6);
+                poly(ctx, [[-7, -44], [7, -44], [6, -56], [-6, -56]], dark, c1, 1.6);
+                ctx.fillStyle = c2;
+                ctx.fillRect(dir * 1 - 4, -50, 8, 2.6);
+
+                var br = e.state === 'windup' ? -1.05 : (e.state === 'strike' ? 0.35 : -0.4);
+                ctx.save();
+                ctx.translate(0, -34);
+                ctx.scale(dir, 1);
+                ctx.rotate(br);
+                ctx.strokeStyle = col('#2a3350', flash); ctx.lineWidth = 4.4;
+                ctx.beginPath(); ctx.moveTo(-7, 7); ctx.lineTo(16, -4); ctx.stroke();
+                poly(ctx, [[14, -8], [37, -19], [42, -4], [16, 4]],
+                    col('#3a2a2a', flash), c2, 2);
+                ctx.restore();
                 break;
             }
             case 'support': {  // 医疗机

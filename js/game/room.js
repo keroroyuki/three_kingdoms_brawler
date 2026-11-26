@@ -15,12 +15,13 @@
             return [
                 { x: 66, y: 352, w: 176, h: 20 },
                 { x: 718, y: 352, w: 176, h: 20 },
-                { x: 400, y: 268, w: 160, h: 16, oneWay: true }
+                // 中央高台必须从两翼跳得过去：x 与 y 都是按跳跃包络算的，别随手改
+                { x: 360, y: 282, w: 200, h: 16, oneWay: true }
             ];
         },
         function (r) {
             return [
-                { x: 330, y: 336, w: 300, h: 18, oneWay: true },
+                { x: 330, y: 344, w: 300, h: 18, oneWay: true },
                 { x: 120, y: 240, w: 150, h: 16, oneWay: true },
                 { x: 690, y: 240, w: 150, h: 16, oneWay: true }
             ];
@@ -45,8 +46,8 @@
         },
         function (r) {
             return [
-                { x: 120, y: 330, w: 200, h: 20 },
-                { x: 640, y: 330, w: 200, h: 20 },
+                { x: 120, y: 340, w: 200, h: 20 },
+                { x: 640, y: 340, w: 200, h: 20 },
                 { x: 340, y: 250, w: 280, h: 16, oneWay: true }
             ];
         },
@@ -120,8 +121,9 @@
                 var ex = 260 + r.next() * 600;
                 var ey = r.chance(0.35) ? r.range(150, 300) : FLOOR_Y;
                 var en = new G.Enemy(id, ex, ey, {
-                    hpScale: 1 + this.floorIdx * 0.52,
-                    dmgScale: 1 + this.floorIdx * 0.15,
+                    // 近战化后承伤频率变高：血量与伤害的成长都比远程时代放缓
+                    hpScale: 1 + this.floorIdx * 0.42,
+                    dmgScale: 1 + this.floorIdx * 0.11,
                     speedScale: 1 + this.floorIdx * 0.02,
                     affix: affix
                 });
@@ -133,8 +135,8 @@
             if (this.type === 'elite' && this.floorIdx >= 2) {
                 // 精英房固定塞一只词缀怪
                 var bossling = new G.Enemy(r.pick(pool), 620, FLOOR_Y, {
-                    hpScale: (1 + this.floorIdx * 0.52) * 1.6,
-                    dmgScale: 1 + this.floorIdx * 0.15,
+                    hpScale: (1 + this.floorIdx * 0.42) * 1.6,
+                    dmgScale: 1 + this.floorIdx * 0.11,
                     affix: r.pick(G.AFFIXES)
                 });
                 bossling.setRoom(this);
@@ -324,8 +326,8 @@
     Room.prototype.spawnEnemy = function (id, x, y, o) {
         o = o || {};
         var en = new G.Enemy(id, x, y, {
-            hpScale: o.hpScale || (1 + this.floorIdx * 0.52),
-            dmgScale: o.dmgScale || (1 + this.floorIdx * 0.15),
+            hpScale: o.hpScale || (1 + this.floorIdx * 0.42),
+            dmgScale: o.dmgScale || (1 + this.floorIdx * 0.11),
             speedScale: o.speedScale || 1,
             affix: o.affix || null
         });
@@ -393,6 +395,65 @@
         if (killed && player.stats.explode) {
             this.explosion(en.x, en.centerY(), 92, player.finalDamage(false) * 0.9, player);
         }
+    };
+
+    /* ------------------------------------------------------------
+     * 近战命中
+     * 和子弹命中共用同一套反馈（伤害数字 / 吸血 / 燃烧 / 减速 / 连锁 / 击杀爆炸），
+     * 但不做穿透计数——近战扇面本来就能一次扫到多个敌人。
+     * ------------------------------------------------------------ */
+    Room.prototype.meleeHit = function (en, dmg, player, crit) {
+        // 破甲（pierce>0）无视盾卫正面减伤
+        var killed = en.hurt(dmg, player.x, player.stats.pierce > 0);
+
+        player.hitStreak++;
+        player.streakTimer = 1.2;
+
+        G.FX.text(en.x, en.centerY() - 12, Math.round(dmg).toString(),
+            crit ? '#ffc94a' : '#eafcff', crit ? 21 : 15, crit);
+        G.FX.burst(en.x, en.centerY(), crit ? '#ffc94a' : player.char.color2,
+            crit ? 8 : 5, 150, { life: 0.28, size: 2 });
+        G.Audio.play(crit ? 'crit' : 'hit');
+
+        if (crit) {
+            G.FX.shake(3);
+            G.FX.ring(en.x, en.centerY(), 3, 24, '#ffc94a', 0.24, 2);
+        }
+
+        // 轻击退：不然后撤的远程兵会一直贴脸，近战找不到节奏
+        if (!killed) en.knockback(player.stats.heavy ? 220 : 130, en.x > player.x ? 1 : -1);
+
+        if (player.stats.lifesteal > 0) player.heal(dmg * player.stats.lifesteal);
+        if (player.stats.burn) en.applyBurn(dmg);
+        if (player.stats.slow) en.applySlow();
+
+        if (player.stats.chain) {
+            var target = null, bd = 190 * 190;
+            for (var i = 0; i < this.enemies.length; i++) {
+                var o = this.enemies[i];
+                if (o === en || o.dead) continue;
+                var dd = U.dist2(en.x, en.y, o.x, o.y);
+                if (dd < bd) { bd = dd; target = o; }
+            }
+            if (target) {
+                target.hurt(dmg * 0.45, en.x, true);
+                G.FX.beam(en.x, en.centerY(), target.x, target.centerY(), '#8ff9ff', 0.14, 3);
+            }
+        }
+
+        if (killed && player.stats.explode) {
+            this.explosion(en.x, en.centerY(), 92, player.finalDamage(false) * 0.9, player);
+        }
+    };
+
+    Room.prototype.meleeHitBoss = function (boss, dmg, player, crit) {
+        boss.hurt(dmg, player.x);
+        G.FX.text(boss.x + U.jitter(24), boss.centerY() - 20, Math.round(dmg).toString(),
+            crit ? '#ffc94a' : '#ffd9e6', crit ? 24 : 17, crit);
+        G.FX.burst(boss.x, boss.centerY(), crit ? '#ffc94a' : '#ff2f8e',
+            crit ? 9 : 6, 150, { life: 0.3, size: 2.2 });
+        G.Audio.play(crit ? 'crit' : 'hit');
+        if (player.stats.lifesteal > 0) player.heal(dmg * player.stats.lifesteal);
     };
 
     Room.prototype.hitBoss = function (b, boss, player) {
@@ -809,4 +870,6 @@
     G.ROOM_W = W;
     G.ROOM_H = H;
     G.FLOOR_Y = FLOOR_Y;
+    // 暴露模板供可达性测试用：平台一旦生成到跳不上去的高度，测试会直接失败
+    G.ROOM_TEMPLATES = TEMPLATES;
 })();

@@ -1,7 +1,7 @@
 /* ============================================================
  * 全流程冒烟测试
  * 运行：node _test/smoke.js
- * 覆盖：加载 → 标题 → 选将 → 移动/跳跃/射击 → 清房 → 换房
+ * 覆盖：加载 → 标题 → 选将 → 移动/跳跃/近战 → 清房 → 换房
  *       → 祝福三选一 → 第 10 层首领 → 通关 → 再来一局 → 死亡 → 返回标题
  * ============================================================ */
 'use strict';
@@ -147,7 +147,8 @@ function section(t) { console.log('\n[' + t + ']'); }
         }, 16);
     }));
     await page.keyboard.up('Space');
-    ok(yAir < 440, '空格跳跃离地', yAir.toFixed(1));
+    // 平台模板里最高的一级台阶离地 140，实际跳跃峰值必须留出余量
+    ok(yAir < 335, '空格跳跃高度够得着高台', (470 - yAir).toFixed(1) + 'px');
     await page.waitForTimeout(500);
 
     // 冲刺（先确保落地，避免次数未恢复；轮询捕获冲刺状态）
@@ -175,9 +176,43 @@ function section(t) { console.log('\n[' + t + ']'); }
     const shot0 = await page.evaluate(() => G.Screens.run.player.shotIndex);
     await page.mouse.down();
     await page.waitForTimeout(380);
-    const shot1 = await page.evaluate(() => G.Screens.run.player.shotIndex);
+    const shot1 = await page.evaluate(() => ({
+        n: G.Screens.run.player.shotIndex,
+        swing: G.Screens.run.player.swingTag
+    }));
     await page.mouse.up();
-    ok(shot1 > shot0, '左键射击产生弹道', shot0 + ' → ' + shot1);
+    ok(shot1.n > shot0, '左键触发近战挥击', shot0 + ' → ' + shot1.n);
+    ok(shot1.swing > 0, '挥击状态已建立', shot1.swing);
+
+    /* 近战必须真的造成伤害：把靶子放到刀口正前方，砍一下看血量 */
+    const meleeHit = await page.evaluate(() => {
+        const r = G.Screens.run;
+        const p = r.player;
+        p.x = 300; p.y = 470; p.vx = 0; p.vy = 0; p.onGround = true;
+        p.aimAngle = 0; p.fireCd = 0; p.comboT = 0; p.swingT = 0;
+
+        const en = r.room.spawnEnemy('gunner', p.x + 40, 470, { hpScale: 50 });
+        en.vx = 0;
+        const before = en.hp;
+
+        p.attack(r.room);
+        p.updateSwing(1 / 60, r.room);
+        const after = en.hp;
+
+        // 走完一轮连段，倍率表必须有轻有重（刘备是 1/1/1.45，所以不能只比前两段）
+        const muls = [p.swingMul];
+        for (let i = 0; i < 3; i++) {
+            p.comboT = 1; p.fireCd = 0;
+            p.attack(r.room);
+            muls.push(p.swingMul);
+        }
+
+        en.dead = true;
+        return { before, after, dmg: before - after, muls: muls };
+    });
+    ok(meleeHit.dmg > 0, '近战挥砍造成伤害', JSON.stringify(meleeHit));
+    ok(Math.max.apply(null, meleeHit.muls) > Math.min.apply(null, meleeHit.muls),
+        '连段倍率有轻有重', meleeHit.muls.join('/'));
 
     /* ---------- 战斗与清房 ---------- */
     section('战斗 / 清房');

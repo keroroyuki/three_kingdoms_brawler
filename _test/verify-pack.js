@@ -110,14 +110,14 @@ const ok = (cond, name, extra) => {
         run.roomType + '/' + run.enemies);
     ok(run.nodes >= 7, '地图已生成', run.nodes + ' 个房间');
 
-    /* 开一枪，确认子弹系统在发布包里也是好的 */
+    /* 挥一刀，确认近战系统在发布包里也是好的 */
     await page.mouse.move(rect.x + 720 * rect.w / 960, rect.y + 300 * rect.h / 540);
     const shot0 = await page.evaluate(() => G.Screens.run.player.shotIndex);
     await page.mouse.down();
     await page.waitForTimeout(400);
     const shot1 = await page.evaluate(() => G.Screens.run.player.shotIndex);
     await page.mouse.up();
-    ok(shot1 > shot0, '左键能射出子弹', shot0 + ' → ' + shot1);
+    ok(shot1 > shot0, '左键能挥砍（近战）', shot0 + ' → ' + shot1);
 
     /* 帧率 */
     await page.waitForTimeout(600);

@@ -49,9 +49,24 @@
         this.dashTrail = [];
 
         this.fireCd = 0;
-        this.muzzle = 0;
+        this.muzzle = 0;          // 挥击瞬间的刃光（沿用旧字段名，绘制层按它计算亮度）
         this.shotIndex = 0;
         this.altSide = 1;
+
+        // —— 近战挥击状态 ——
+        this.swingT = 0;          // 判定剩余时间
+        this.swingDur = 0;        // 本次挥击总时长
+        this.swingA = 0;          // 挥击中心角
+        this.swingArc = 1.7;      // 扇面弧度
+        this.swingReach = 56;     // 刀刃长度
+        this.swingMul = 1;        // 连段倍率
+        this.swingDir = 1;        // 挥向：+1 顺劈 / -1 逆劈，连段交替
+        this.swingTag = 0;        // 本次挥击的命中标记版本，保证同一敌人只吃一下
+        this.swingStep = 0;
+        this.combo = 0;
+        this.comboT = 0;
+        this.swingWave = false;
+        this.swingEcho = false;
 
         this.invuln = 0;
         this.flash = 0;
@@ -114,6 +129,7 @@
         this.muzzle = Math.max(0, this.muzzle - dt * 7);
         this.coyote -= dt;
         this.jumpBuf -= dt;
+        this.comboT -= dt;
         this.buffTimer -= dt;
         if (this.buffTimer <= 0) this.buffDmg = 0;
         this.reduceTimer -= dt;
@@ -243,12 +259,13 @@
             this.walkPhase = U.damp(this.walkPhase, Math.round(this.walkPhase / Math.PI) * Math.PI, 8, dt);
         }
 
-        // —— 射击 ——
+        // —— 攻击：近战连段 ——
         var wantFire = In.mouse.down || In.isDown('KeyJ');
         if (wantFire && this.fireCd <= 0) {
-            this.shoot(room);
+            this.attack(room);
             this.fireCd = 1 / this.currentFireRate();
         }
+        this.updateSwing(dt, room);
 
         // —— 技能 ——
         var skillKey = In.mouse.pressed && In.isDown('ShiftLeft') ? false : (In.pressed.KeyI || In.pressed.KeyQ);
@@ -316,61 +333,131 @@
         }
     };
 
-    Player.prototype.shoot = function (room) {
+    /* ------------------------------------------------------------
+     * 近战：一次挥击 = 一个扇形判定窗口
+     * 判据是「距离 <= reach + 目标半径」且「与挥击中心的夹角 <= arc/2」。
+     * 同一个敌人一次挥击只吃一下，靠 swingTag 标记，避免判定窗口内重复结算。
+     * ------------------------------------------------------------ */
+    Player.prototype.attack = function (room) {
         var s = this.stats;
-        var p = this;
-        var n = s.bulletCount;
-        var baseA = this.aimAngle;
+        var w = this.char.weapon;
+        var combo = s.combo;
+        var rate = this.currentFireRate();
 
-        // 连续命中/回响计数
+        // 连段：窗口内继续按就接着下一段，停手就回到第一段
+        if (this.comboT > 0) this.combo = (this.combo + 1) % combo.length;
+        else this.combo = 0;
+        this.comboT = Math.max(0.42, (1 / rate) * 1.7);
+
+        var finisher = this.combo === combo.length - 1;
+
+        this.swingStep = this.combo;
+        this.swingMul = combo[this.combo] || 1;
+        this.swingDir = (this.combo % 2 === 0) ? 1 : -1;
+        this.swingA = this.aimAngle;
+        // 收招更大更远，让最后一下有分量
+        this.swingArc = s.reachArc * (finisher ? 1.1 : 0.92);
+        this.swingReach = s.reach * (finisher ? 1.1 : 1);
+        this.swingDur = s.swingTime * (finisher ? 1.25 : 1);
+        this.swingT = this.swingDur;
+        this.swingTag = (this.swingTag + 1) | 0;
+
+        // 回响：每第 5 次挥击双倍
         this.shotIndex++;
-        var echo = s.echoShot && this.shotIndex % 5 === 0;
+        this.swingEcho = !!s.echoShot && this.shotIndex % 5 === 0;
 
-        for (var i = 0; i < n; i++) {
-            var off = 0;
-            if (n > 1) off = (i / (n - 1) - 0.5) * s.spread * (n - 1);
-            var a = baseA + off + U.jitter(s.spread * 0.35);
+        // 连段收招放刀气，这是近战唯一的远程手段，也是"武技"而不是枪
+        this.swingWave = finisher;
+        this.muzzle = 1;
 
-            // 刘备双持交替：左右手位置偏移
-            var handOff = 0;
-            if (this.char.weapon.alternating) {
-                this.altSide *= -1;
-                handOff = this.altSide * 5;
-            }
+        // 前冲：不往前贴，近战永远够不着后撤的远程兵
+        var lunge = (w.lunge || 36) * (finisher ? 1.25 : 1);
+        this.vx += Math.cos(this.aimAngle) * lunge * (this.onGround ? 1 : 0.6);
 
-            var muzzleX = this.x + Math.cos(a) * 26 + Math.cos(a + Math.PI / 2) * handOff;
-            var muzzleY = this.y - 32 + Math.sin(a) * 26 + Math.sin(a + Math.PI / 2) * handOff;
+        G.Audio.play(finisher ? 'shootHeavy' : 'swing');
+        if (this.swingWave) this.castWave();
+        if (this.swingEcho) G.FX.ring(this.x, this.y - 30, 4, 26, '#ffc94a', 0.3, 2);
+    };
 
+    /* 判定窗口内每帧扫一次，敌人走进刀锋也会被削到 */
+    Player.prototype.updateSwing = function (dt, room) {
+        if (this.swingT <= 0) return;
+        this.swingT -= dt;
+
+        var s = this.stats;
+        var cx = this.x;
+        var cy = this.y - 30;
+        var half = this.swingArc * 0.5;
+        var reach = this.swingReach;
+        var echo = this.swingEcho ? 2 : 1;
+
+        for (var i = 0; i < room.enemies.length; i++) {
+            var en = room.enemies[i];
+            if (en.dead || en._swingTag === this.swingTag) continue;
+
+            var dx = en.x - cx;
+            var dy = en.centerY() - cy;
+            var d2 = dx * dx + dy * dy;
+            var rr = reach + en.def.radius;
+            if (d2 > rr * rr) continue;
+
+            var a = Math.atan2(dy, dx);
+            var diff = Math.atan2(Math.sin(a - this.swingA), Math.cos(a - this.swingA));
+            // 贴脸时放宽一点角度，否则"就在身前却砍空"非常难受
+            var slack = d2 < 1600 ? 0.55 : 0.12;
+            if (Math.abs(diff) > half + slack) continue;
+
+            en._swingTag = this.swingTag;
             var crit = Math.random() < s.crit;
-            var dmg = this.finalDamage(crit, false) * (echo ? 2 : 1);
-
-            G.Bullets.spawn({
-                x: muzzleX, y: muzzleY,
-                vx: Math.cos(a) * s.bulletSpeed,
-                vy: Math.sin(a) * s.bulletSpeed,
-                damage: dmg,
-                radius: (s.heavy ? 7.5 : 3.4) * s.bulletSize,
-                color: this.char.color2,
-                core: '#ffffff',
-                friendly: true,
-                pierce: s.pierce,
-                bounce: s.bounce,
-                homing: s.homing,
-                life: 1.5,
-                shape: s.heavy ? 'orb' : 'bolt',
-                crit: crit,
-                heavy: s.heavy,
-                size: s.bulletSize
-            });
+            var dmg = this.finalDamage(crit, false) * this.swingMul * echo;
+            room.meleeHit(en, dmg, this, crit);
         }
 
-        this.muzzle = 1;
-        if (s.heavy) G.Audio.play('shootHeavy');
-        else G.Audio.play('shoot', this.char.id === 'zhaoyun' ? 1 : 0);
+        var boss = room.boss;
+        if (boss && !boss.dead && boss.state !== 'intro' && boss._swingTag !== this.swingTag) {
+            var bdx = boss.x - cx;
+            var bdy = boss.centerY() - cy;
+            var bd = Math.sqrt(bdx * bdx + bdy * bdy);
+            if (bd <= reach + boss.radius) {
+                var ba = Math.atan2(bdy, bdx);
+                var bdiff = Math.atan2(Math.sin(ba - this.swingA), Math.cos(ba - this.swingA));
+                if (Math.abs(bdiff) <= half + 0.3) {
+                    boss._swingTag = this.swingTag;
+                    var bcrit = Math.random() < s.crit;
+                    var bdmg = this.finalDamage(bcrit, true) * this.swingMul * echo;
+                    room.meleeHitBoss(boss, bdmg, this, bcrit);
+                }
+            }
+        }
+    };
 
-        // 轻微后坐
-        this.vx -= Math.cos(baseA) * (s.heavy ? 42 : 12);
-        if (echo) G.FX.ring(this.x, this.y - 32, 4, 20, '#ffc94a', 0.24, 2);
+    /* 刀气：连段收招的远程延伸，形状是月牙而不是子弹 */
+    Player.prototype.castWave = function () {
+        var s = this.stats;
+        var a = this.swingA;
+        var dmg = this.finalDamage(false, false) * this.swingMul * 0.55 *
+            (this.swingEcho ? 2 : 1);
+
+        G.Bullets.spawn({
+            x: this.x + Math.cos(a) * 24,
+            y: this.y - 30 + Math.sin(a) * 24,
+            vx: Math.cos(a) * s.bulletSpeed,
+            vy: Math.sin(a) * s.bulletSpeed,
+            damage: dmg,
+            // 刀气是月牙，不是盾牌：半径直接决定弧长与粗细，必须收住
+            radius: 5 * Math.min(1.5, s.bulletSize),
+            color: this.char.color,
+            core: '#ffffff',
+            friendly: true,
+            pierce: 1 + s.pierce,
+            bounce: s.bounce,
+            homing: s.homing,
+            life: 0.42,
+            shape: 'wave',
+            size: 1.5
+        });
+        G.FX.ring(this.x + Math.cos(a) * 26, this.y - 30 + Math.sin(a) * 26,
+            4, 30, this.char.color2, 0.2, 3);
     };
 
     Player.prototype.useSkill = function (room) {
@@ -606,4 +693,6 @@
     };
 
     G.Player = Player;
+    // 供测试计算跳跃峰值：peak = jump² / (2g)
+    G.PHYS = { gravity: GRAVITY, maxFall: MAX_FALL };
 })();

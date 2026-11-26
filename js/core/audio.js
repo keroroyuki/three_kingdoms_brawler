@@ -152,6 +152,11 @@
             tone({ type: 'sawtooth', f0: 300, f1: 70, dur: 0.14, gain: 0.085, filter: 'lowpass', cutoff: 900 });
             noise({ f0: 1400, f1: 200, dur: 0.1, gain: 0.06 });
         },
+        /* 刀刃破风：没有枪声的爆点，只有一段快速下滑的气流声 */
+        swing: function () {
+            noise({ f0: 2400, f1: 620, dur: 0.1, gain: 0.045, filter: 'bandpass', q: 1.1 });
+            tone({ type: 'triangle', f0: 780, f1: 300, dur: 0.06, gain: 0.022 });
+        },
         hit: function () {
             noise({ f0: 2400, f1: 700, dur: 0.06, gain: 0.06, filter: 'bandpass', q: 1.6 });
             tone({ type: 'triangle', f0: 420, f1: 180, dur: 0.05, gain: 0.04 });

@@ -53,6 +53,18 @@
             flying: false, color: '#5bff9e', color2: '#35f2e6', coins: 6, score: 85
         },
         {
+            /* 近战主力：冲到脸上挥刀。起手 0.34 秒，够玩家看清并后撤 */
+            id: 'duelist', name: '刀锋兵', behavior: 'duelist',
+            hp: 46, speed: 128, damage: 10, radius: 18, w: 30, h: 46,
+            flying: false, color: '#ff5c8a', color2: '#ffc94a', coins: 6, score: 95
+        },
+        {
+            /* 重刀：慢、硬、一下很疼，起手 0.62 秒但扇面极大 */
+            id: 'brute', name: '重甲刀兵', behavior: 'brute',
+            hp: 100, speed: 58, damage: 17, radius: 24, w: 42, h: 58,
+            flying: false, color: '#c86b4a', color2: '#ff8a3d', coins: 9, score: 150
+        },
+        {
             id: 'healer', name: '医疗机', behavior: 'support',
             hp: 42, speed: 76, damage: 6, radius: 17, w: 32, h: 34,
             flying: true, color: '#5bff9e', color2: '#c6ff4a', coins: 9, score: 130

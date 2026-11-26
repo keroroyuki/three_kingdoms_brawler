@@ -52,6 +52,15 @@
         // 弹道越多，默认稍微收一下总散射范围，避免手感散成一片
         if (bulletCount > 1 && !acc.spreadAdd) spread = (w.spread || 0.1) + (bulletCount - 1) * 0.055;
 
+        // —— 近战 ——
+        // 连段倍率表，决定"第几下最重"
+        var combo = (w.combo || [1, 1, 1.3]).slice();
+        // 刀气体积（sizeMul）顺手放大斩击范围，否则巨型弹体对近战毫无意义
+        var reach = Math.max(30, (w.reach || 56) * (1 + Math.max(-0.4, acc.sizeMul) * 0.12));
+        // spreadAdd 在近战里表示"斩角变大"，对应散射矩阵那类道具
+        var reachArc = U.clamp((w.arc || 1.7) + acc.spreadAdd, 0.6, 3.0);
+        var avgCombo = combo.reduce(function (a, b) { return a + b; }, 0) / combo.length;
+
         var s = {
             // 攻击
             damage: damage,
@@ -64,6 +73,12 @@
             crit: U.clamp(0.05 + acc.critAdd, 0, 0.95),
             critMul: 1.6 + acc.critMul,
             heavy: !!w.heavy,
+
+            // 近战：reach 是刀刃能到多远，reachArc 是横扫黑到的角度
+            reach: reach,
+            reachArc: reachArc,
+            combo: combo,
+            swingTime: w.swingTime || 0.17,
 
             // 防御
             maxHp: Math.round((char.hp + acc.maxHpAdd) * (1 + all)),
@@ -110,7 +125,8 @@
             bossMul: acc.bossMul
         };
 
-        s.dps = s.damage * s.fireRate * s.bulletCount;
+        // 近战 DPS 要把连段倍率算进去，否则面板会低估重刀
+        s.dps = s.damage * s.fireRate * s.bulletCount * avgCombo;
         return s;
     };
 })();
