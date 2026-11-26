@@ -15,7 +15,7 @@ var zlib = require('zlib');
 
 var ROOT = path.resolve(__dirname, '..');
 var DIST = path.join(ROOT, 'dist');
-var VER = 'v0.1';
+var VER = 'v0.2';
 var TOP = '赛博三国肉鸽 ' + VER;          // zip 内顶层文件夹
 var OUT = path.join(DIST, TOP + '.zip');
 

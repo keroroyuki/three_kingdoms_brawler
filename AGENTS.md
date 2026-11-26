@@ -49,12 +49,13 @@ js/core/utils.js        数学 / 颜色 / 缓动工具
 js/core/rng.js          mulberry32 种子随机
 js/core/input.js        键鼠输入 → 逻辑坐标，鼠标离场时回退到朝向瞄准
 js/core/audio.js        WebAudio 合成：17 种音效 + 32 步 synthwave 序列器
-js/data/characters.js   蜀国四将：武器、属性、主动技
+js/data/characters.js   蜀国四将：武器、属性、主动技、look（肤色/眉眼/胡须/袍色）
 js/data/items.js        53 件纪念品 + 18 个层间祝福，4 档稀有度
 js/data/enemies.js      10 种敌人行为 + 4 种精英词缀 + 5 名魏将首领
 js/data/floors.js       10 层主题：配色、敌人池、房间数
 js/render/neon.js       辉光绘制原语（glowStroke / glowRect / glowCircle）
-js/render/sprites.js    玩家 / 敌人 / 首领 / 掉落物全程序化绘制
+js/render/sprites.js    玩家 / 敌人 / 首领 / 掉落物全程序化绘制；
+                        四将另有 drawFace / drawBeard / drawCrown 三个专用函数
 js/render/fx.js         粒子、伤害数字、冲击波、屏幕震动、命中停顿
 js/render/background.js 每层预渲染背景 + 动态雨幕 / 扫描光
 js/render/hud.js        HUD、小地图、纪念品墙、首领血条、拾取 toast
@@ -71,6 +72,8 @@ js/main.js              主循环、状态分派、缩放适配
 _test/pw.js             playwright-core 路径解析器（多路径探测 + 运行时扫描）
 _test/smoke.js          端到端冒烟测试，47 条断言，覆盖全流程
 _test/probe.js          HUD 局部 3x 放大探针，定位“看着糊”的视觉问题
+_test/charsheet.js      角色设定表：四将 × 三姿态平铺，改完形象必看
+_test/charzoom.js       单个角色 7x 全身 + 17x 头部特写
 _test/pack.js           打发布包 → dist/赛博三国肉鸽 vN.zip（自带 zip 写入器，中文件名置 UTF-8 标志）
 _test/verify-pack.js    发布包验收：node _test/verify-pack.js <解压目录>，抓“打包漏文件”
 ```
@@ -106,6 +109,9 @@ _test/verify-pack.js    发布包验收：node _test/verify-pack.js <解压目�
 - 房间平台模板 6 套，模板内高度差 ≤ 110 以保证可跳；`oneWay` 平台只在**下落**时生效。
 - 首领用 `schedule(t, fn)` 延时动作队列编排连招；阶段阈值 66% / 33%，切换时 1.1 s 无敌 + 14 发环形弹。
 - 首领**免疫**击退、燃烧、减速。
+- 四将外貌数据在 `characters.js` 的 `look` 字段：`skin`/`skinDark` 肤色、`eye` 眼型、
+  `brow` 眉型、`beard` 胡须、`beardColor`、`browColor`（可选）、`ear` 大耳、`robe` 袍色。
+  体型在 `sprites.js` 的 `CHAR_STYLE`。新增角色两者都要补，否则会退化成默认外观。
 
 ## 8. 已知坑与工程经验
 
@@ -126,6 +132,19 @@ _test/verify-pack.js    发布包验收：node _test/verify-pack.js <解压目�
 - **JS 的 `<<` 是 32 位有符号运算**：`0o100644 << 16` 会溢出成负数，写 `writeUInt32LE` 直接抛
   `ERR_OUT_OF_RANGE`。凡是要当无符号用的，加 `>>> 0`。
 - 发给非开发者的 `.txt` 要加 UTF-8 BOM（`EF BB BF`），老版本记事本才会认。
+- **角色辨识度不能只靠配色**：四将最初共用一张脸，只换头饰和甲色，在 55px 高的游戏尺寸下
+  完全分不出。有效手段按贡献排序：① 脸的颜色（红/黑/白净）② 胡须体量（长髯/虎须/无须）
+  ③ 剪影（冠/巾/盔、体型宽窄）④ 兵器轮廓 ⑤ 甲色。
+- **头饰要贴合颅顶的弧形，不要画矩形**：矩形帽在游戏尺度下像顶了个纸箱。
+  统一用"半椭圆 dome + 眉线束带"的写法。
+- **深色部位要留亮边**：关羽的黑胡须、张飞的暗紫刃，纯暗色会与暗背景糊成一片，
+  必须加一圈主色低透明度描边或几道亮丝。
+- **键盘边沿必须在 update 之后立刻清，不能拖到帧末**：`endFrame` 里清 `Input.pressed`
+  会吃掉"update 之后、endFrame 之前"到达的按键，症状是"偶尔按了没反应"（实测约 1/8 概率
+  丢掉一次 Shift 冲刺）。现在由 `Input.clearKeys()` 在 `steps > 0` 时立刻清；
+  `Input.endFrame()` 只收鼠标边沿，因为 `mouse.pressed` 要留给 draw 里的按钮命中。
+- **做了好看的模型就要让人看见**：选将页原本只画一个汉字，模型再改也白费。换角色形象时
+  顺手检查所有会露出角色的界面（选将 / 暂停 / 结算）。
 
 ## 9. 提交与推送
 
@@ -145,3 +164,15 @@ git -c http.schannelCheckRevoke=false -c http.sslVerify=false push origin <branc
   只收运行时文件，附 `玩前必读.txt`）与 `_test/verify-pack.js`（解压后实测，18 条断言）。
   产物 `dist/赛博三国肉鸽 v0.1.zip`，274 KB → 81 KB，26 个条目。
   `dist/` 与 `.trae-html-share-packages/` 均不入库。同步把 §4 的【待写】标记与 §5 过时进度清掉。
+- **2026-11-26** — 重做四将形象，解决"四个人共用一张脸"的问题。`characters.js` 新增 `look`
+  字段（肤色/眼型/眉型/胡须/袍色）；`sprites.js` 拆出 `drawFace` / `drawBeard` / `drawCrown`
+  三个函数并按角色分派：关羽枣红脸 + 丹凤眼 + 过胸美髯 + 绿巾；张飞黑脸 + 环眼 + 虎须 +
+  怒发；赵云白净无须 + 白袍银甲（甲色 `#c3d2e6`）；刘备温润短须 + 双耳 + 金冠。
+  体型拉开（张飞 1.32 宽 / 赵云 0.90），头饰由矩形改贴合颅顶的弧形。
+  四把兵器重画：双股剑（含副手第二柄）、青龙偃月刀（完整月牙 + 龙口）、丈八蛇矛（短宽波浪刃）、
+  龙胆亮银枪（叶形尖 + 红缨 + 磁环）。新增 `_test/charsheet.js`（四将三姿态平铺）与
+  `_test/charzoom.js`（17x 头部特写）作为视觉回归工具。
+  顺带修掉一个真实输入 bug：`Input.endFrame` 在帧末清键盘边沿，会吃掉 update 与 endFrame
+  之间到达的按键（约 1/8 概率丢一次 Shift 冲刺）。拆出 `Input.clearKeys()`，在 update
+  之后立刻清，`endFrame` 只收鼠标边沿。选将页顶部由汉字改为直接绘制角色本体。
+  47/0 连跑 5 次、60 fps；发布包升到 v0.2 并验收 18/0。

@@ -92,6 +92,9 @@
         return (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
     }
 
+    /* 界面动画用的绝对秒数（选将页的角色待机微动） */
+    function nowSec() { return performance.now() / 1000; }
+
     function hot(x, y, w, h) {
         var m = G.Input.mouse;
         return m.x >= x && m.x <= x + w && m.y >= y && m.y <= y + h;
@@ -229,10 +232,26 @@
 
         var cx = x + w / 2;
 
-        // 大字
-        N.text(ctx, ch.glyph, cx, y + 46, {
-            size: 34, color: col, align: 'center', weight: 800,
-            glow: sel ? 14 : 6, glowColor: col
+        /* 角色本体：选将页直接展示模型。
+           以前这里只放一个汉字，玩家选人时根本看不到自己选的是谁。
+           0.92 倍 + 脚底落在 y+68：赵云的盔缨最高，再大就会被上边框切掉；
+           持械角取 0.3，让兵器朝斜下方，不会横向顶到卡片边缘。 */
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x + 6, y + 2, w - 12, 66);
+        ctx.clip();
+        ctx.translate(cx, y + 68);
+        ctx.scale(0.92, 0.92);
+        G.Sprites.drawPlayer(ctx, {
+            char: ch, x: 0, y: 0, dir: 1, aimAngle: 0.3,
+            flash: 0, time: nowSec(), walkPhase: 0, vx: 0,
+            onGround: true, dashT: 0, invuln: 0, muzzle: 0
+        });
+        ctx.restore();
+
+        // 姓氏小印，保留字章味道又不占地方
+        N.text(ctx, ch.glyph, x + w - 16, y + 26, {
+            size: 15, color: U.rgba(col, 0.55), align: 'center', weight: 800
         });
 
         // 名字

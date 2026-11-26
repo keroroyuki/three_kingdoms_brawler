@@ -55,6 +55,10 @@
         }
         if (steps >= 5) accumulator = 0;
 
+        /* 键盘的"本帧刚按下"必须在 update 消费完之后立刻清空（见 input.js 注释）。
+           本帧一步没走时不清，让按键留到下一帧。 */
+        if (steps > 0) G.Input.clearKeys();
+
         // 绘制阶段同时做按钮命中（此时 mouse.pressed 仍为 true）
         G.Screens.draw(ctx);
 

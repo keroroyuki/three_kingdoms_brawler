@@ -145,9 +145,17 @@
         return { x: dx / len, y: dy / len, usingMouse: true };
     };
 
-    Input.endFrame = function (dt) {
+    /* 只清键盘边沿。必须在 update 跑完之后立刻调用：
+       若拖到帧末（endFrame）才清，那么在这两个时刻之间到达的按键
+       会先被记录、再被清掉，玩家会感觉“偶尔按了没反应”。 */
+    Input.clearKeys = function () {
         Input.pressed = Object.create(null);
         Input.released = Object.create(null);
+    };
+
+    /* 帧末只收鼠标边沿：mouse.pressed 要留给绘制阶段的按钮命中判定。
+       键盘边沿已由 clearKeys 清过，这里不再重复清，避免吃掉晚到的按键。 */
+    Input.endFrame = function (dt) {
         Input.mouse.pressed = false;
         Input.mouse.released = false;
         Input.mouse.moved += dt;

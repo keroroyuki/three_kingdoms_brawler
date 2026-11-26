@@ -16,6 +16,14 @@
             color2: '#35f2e6',
             hair: '#3a2a5e',
             armor: '#1a2340',
+            /* 外貌：决定脸部、胡须、眉眼、袍色。四将必须一眼能分开，
+               所以这里不是"好看就行"，而是承担辨识度。 */
+            look: {
+                skin: '#f4d6b8', skinDark: '#cf9e7c',
+                eye: 'calm', brow: 'soft',
+                beard: 'short', beardColor: '#2e2440',
+                ear: true, robe: '#122a4d'
+            },
             // 基础属性
             hp: 110,
             speed: 262,
@@ -50,6 +58,12 @@
             color2: '#ff2f8e',
             hair: '#2b1b12',
             armor: '#1c3326',
+            look: {
+                skin: '#d4553f', skinDark: '#9b382c',      // 枣红脸
+                eye: 'phoenix', brow: 'angry',              // 丹凤眼 + 卧蚕眉
+                beard: 'long', beardColor: '#1d1728',       // 美髯过腹
+                ear: false, robe: '#0f3d28'
+            },
             hp: 132,
             speed: 228,
             jump: 660,
@@ -82,6 +96,12 @@
             color2: '#ff8a3d',
             hair: '#1d1030',
             armor: '#2a1a44',
+            look: {
+                skin: '#6b4636', skinDark: '#42291f',      // 黑脸
+                eye: 'round', brow: 'fierce',               // 豹头环眼
+                beard: 'whisker', beardColor: '#1a1128',    // 燕颔虎须
+                ear: false, robe: '#2a1440'
+            },
             hp: 155,
             speed: 240,
             jump: 700,
@@ -113,7 +133,14 @@
             color: '#8ff9ff',
             color2: '#3d7bff',
             hair: '#14204a',
-            armor: '#16294f',
+            armor: '#c3d2e6',          // 白袍银甲：明度远高于其他三人，一眼区分
+            look: {
+                skin: '#f8e3d6', skinDark: '#d9b7a4',      // 白净少年
+                eye: 'sharp', brow: 'sharp',                // 剑眉朗目
+                browColor: '#33456b',                       // 眉色偏蓝，纯黑会糊成墨镜
+                beard: 'none',                              // 无须
+                ear: false, robe: '#dce7f6'
+            },
             hp: 98,
             speed: 292,
             jump: 730,
