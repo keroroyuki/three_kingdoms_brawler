@@ -173,13 +173,24 @@ _test/verify-pack.js    发布包验收：node _test/verify-pack.js <解压目�
 
 ## 9. 提交与推送
 
-本机 HTTP(S) 走本地 MITM 代理，schannel 吊销检查会失败，推送需带参数：
+**本机 HTTPS 通道不可用，origin 已固定为 SSH。** 不要改回 https。
+
+故障现象（2026-11-26 实测）：
+- 走环境代理 `127.0.0.1:4791` → `schannel: server closed abruptly (missing close_notify)`
+- 绕开代理直连 → `Recv failure: Connection was reset`
+- `git fetch` 走 https → `CONNECT tunnel failed, response 502`
+
+SSH 正常（`ssh -T git@github.com` 返回 `Hi keroroyuki!`）。直接推送即可：
 
 ```bash
-git -c http.schannelCheckRevoke=false -c http.sslVerify=false push origin <branch>
+git push origin <branch>
 ```
 
-偶发超时，重试 2–3 次通常成功。
+若 remote 被改回 https，先恢复：
+
+```bash
+git remote set-url origin git@github.com:keroroyuki/three_kingdoms_brawler.git
+```
 
 ## 10. 变更记录
 
